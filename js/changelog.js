@@ -4,8 +4,17 @@
    Se actualiza en cada cambio pedido: subir LATEST_VERSION y
    agregar un bloque nuevo AL PRINCIPIO del array.
    ============================================================ */
-const LATEST_VERSION = "9.0";
+const LATEST_VERSION = "9.1";
 const CHANGELOG = [
+  {
+    version: "9.1",
+    date: "2026-12-01",
+    title: "Facturas: actualización liviana (pedido de YiQi)",
+    items: [
+      { type: "mejora", text: "Facturas de venta ya no se trae entera cada 3 horas: durante el día se traen solo las facturas nuevas o modificadas y los saldos que cambiaron; la lista completa se trae una vez por día, de madrugada, de una forma mucho más liviana para YiQi. Necesita el conector actualizado." },
+      { type: "mejora", text: "El botón «Facturas» de arriba también hace esta actualización liviana (tarda segundos en vez de minutos)." }
+    ]
+  },
   {
     version: "9.0",
     date: "2026-11-27",

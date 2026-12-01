@@ -89,8 +89,30 @@ function facFiltrosTxt(){
   return f.join(" · ");
 }
 
+/* v9.1 (pedido de YiQi): las facturas ya no se traen por número de página. Ver js/fac-sync.js */
+async function facSyncGet(path){
+  const r = await srvFetch(path);
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 404 && !j.error) throw Object.assign(new Error("Hay que actualizar el conector de Cloudflare para actualizar las facturas."), { viejo: true });
+  if (!r.ok || j.error) throw new Error(j.error || `El conector respondió ${r.status}.`);
+  return j;
+}
+const facCampos = m => (m.columns || []).map(c => c && c.field).filter(Boolean).join(",");
 const facturasModule = createDataModule({
   endpoint: `${WORKER_BASE}/facturas`,
+  async fetchAll(m, signal, progress){
+    try {
+      const r = await FAC_SYNC.todas(facSyncGet, facCampos(m), p => progress(`${numberFormatter.format(p.filas)} facturas traídas (hasta el ${p.hasta ? p.hasta.split("-").reverse().join("/") : "…"}).`, Math.min(0.95, p.filas / 70000)), signal);
+      return { rows: r.rows, columns: m.columns, total: r.rows.length, modo: "tramos", motivo: "", failed: [], aborted: !!r.aborted };
+    } catch (error) {
+      if (!error.viejo) throw error;
+      return loadAllPages(`${WORKER_BASE}/facturas`, signal, () => progress("Cargando (conector viejo)…", 0.5));   // conector sin actualizar
+    }
+  },
+  async fetchUpdate(m, signal, progress){
+    const r = await FAC_SYNC.actualizar(facSyncGet, m.rows, m.savedAt, facCampos(m), progress, signal);
+    return { rows: r.rows, columns: m.columns, total: r.rows.length, modo: m.modo, motivo: m.motivo, failed: [], aborted: !!r.aborted };
+  },
   cache: { key: "facturas", maxAgeHours: 4 },   // v7.3: guardadas en la computadora y en el servidor
   serverCache: "facturas",
   syncTitle: "Traer las facturas actualizadas desde YiQi",

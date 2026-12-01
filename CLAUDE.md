@@ -50,6 +50,14 @@ Al entrar se abre Cuentas corrientes (`showModule("cobranzas")` en core.js tras 
   punto de venta (PUVE_NOMBRE): sets `fac.vend/orig/tipo/pv`, placeholders cortos "Vendedor", "Origen", "Tipo", "Punto de venta".
   Columnas: Cliente (negrita) → Factura (ícono YiQi) → Emisión → Antigüedad (`cobDiasBadge`) → … KPIs y fila de totales sobre lo filtrado;
   Excel/PDF de todo lo filtrado (`facturasModule.lastFiltered`).
+- v9.1 **Sincronización liviana (pedido de YiQi, mail 01/12/2026: paginar por número obliga a la base a calcular todas las facturas
+  anteriores con su saldo; 7–16 min por corrida)**. Nada debe volver a pedir las facturas por número de página. `js/fac-sync.js`
+  (lo usan la página y el robot): `FAC_SYNC.todas()` = keyset por fecha (Worker `GET /facturas-sync?modo=todas&hasta=AAAA-MM-DD[&pagina=]`,
+  1000 ordenadas por emisión DESC, id DESC, se descartan repetidas por id) y `FAC_SYNC.actualizar()` = `modo=cambios&desde=` (AUDI_FECHA_MODIF
+  >= última − 1,5 días) + saldos de `/cobranzas` emitidas/entregadas + `modo=id&id=` (máx. 200) para las que tenían saldo y ya no
+  (**un cobro NO cambia AUDI_FECHA_MODIF**, comprobado). `campos=` = columnas guardadas. Filtros base ML / 8192 / 282758.
+  createDataModule: hooks `cfg.fetchAll(m, signal, progress)` y `cfg.fetchUpdate(m, signal, progress)`. Robot: facturas aparte de
+  NAMES; lista completa solo entre 2 y 7 h de Argentina si la última completa tiene > 20 h (`completo` en el payload) o `FACTURAS=completa`.
 - v8.8 Detalle de factura: `facDetOpen(f)` (facturas.js, ventana `#facDetModal`) al tocar una fila en Facturas de venta, en Cuentas corrientes
   "Por factura" y en el estado de cuenta. Worker `GET /factura-detalle?id=<id factura>` → `FACTURA_DETALLE` filtrado por `FACT_ID_FACT`
   (SKU = `COFA_CODIGO`, `FADE_CONCEPTO_COMPLETO`, `FADE_CANTIDAD`, `FADE_NRO_SERIE`, `FADE_SUBTOTAL`); se recuerda en `facDetCache`.

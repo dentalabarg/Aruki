@@ -730,7 +730,10 @@ function createDataModule(cfg){
     m.render();
 
     try {
-      const result = await loadAllPages(cfg.endpoint, m.abort.signal, snap => {
+      // v9.1: un módulo puede traer los datos a su manera (Facturas: por tramos de fecha, sin paginar por número)
+      const result = cfg.fetchAll ? await cfg.fetchAll(m, m.abort.signal, (txt, frac) => {
+        if (id === m.loadId) m.setState("loading", cfg.loadingTitle, txt, frac);
+      }) : await loadAllPages(cfg.endpoint, m.abort.signal, snap => {
         if (id !== m.loadId) return;
         if (firstChunk) { m.viewPage = 1; firstChunk = false; }
         m.total = snap.total;
@@ -840,7 +843,10 @@ function createDataModule(cfg){
     m.abort = new AbortController();
     m.setState("loading", "Actualizando desde YiQi", "Mientras tanto podés seguir usando los datos guardados.", 0.02);
     try {
-      const result = await loadAllPages(cfg.endpoint, m.abort.signal, snap => {
+      // v9.1: actualización liviana propia del módulo (Facturas: solo lo que cambió)
+      const result = cfg.fetchUpdate ? await cfg.fetchUpdate(m, m.abort.signal, txt => {
+        if (id === m.loadId) m.setState("loading", "Actualizando desde YiQi", `${txt} Mientras tanto podés seguir usando los datos guardados.`, 0.5);
+      }) : await loadAllPages(cfg.endpoint, m.abort.signal, snap => {
         if (id !== m.loadId) return;
         m.setState("loading", "Actualizando desde YiQi",
           `Página ${numberFormatter.format(snap.done)} de ${numberFormatter.format(snap.totalPages)}. Mientras tanto podés seguir usando los datos guardados.`,

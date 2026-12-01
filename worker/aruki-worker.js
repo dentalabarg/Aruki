@@ -124,6 +124,10 @@ export default {
         const page = normalizePage(url.searchParams.get("page"));
         return json(await getCobranzasParte(env, String(url.searchParams.get("parte") || ""), page), corsHeaders);
       }
+      // v9.1 Facturas de venta "livianas" (pedido de YiQi del 01/12/2026): por tramos de fecha, solo cambios, o una por id
+      if (url.pathname === "/facturas-sync" && request.method === "GET") {
+        return json(await getFacturasSync(env, url.searchParams), corsHeaders);
+      }
       // v8.8 Artículos de una factura (solo lectura)
       if (url.pathname === "/factura-detalle" && request.method === "GET") {
         return json(await getFacturaDetalle(env, url.searchParams.get("id")), corsHeaders);
@@ -613,6 +617,64 @@ async function cobQuery(env, entity, page, columns, filtersVariants) {
     if (r.status === 401 || r.status === 403) break;
   }
   return last;
+}
+
+/* ---------- v9.1 Facturas de venta sin "paginar por número" ----------
+   YiQi pidió (mail del 01/12/2026) no traer las ~67.000 facturas por número de página cada 3 h: para la página 61 la base
+   calcula las 60.000 anteriores (con su saldo pendiente) y las descarta. Ahora:
+   - modo=todas&hasta=AAAA-MM-DD[&pagina=N]: 1000 facturas ordenadas por fecha de emisión (más nuevas primero) con emisión <= hasta.
+     Se sigue desde la fecha más vieja recibida y se descartan las repetidas (cada pedido cuesta lo mismo que la primera página).
+     Se usa solo de noche (la tarea automática) o si una computadora no tiene nada guardado.
+   - modo=cambios&desde=AAAA-MM-DD[&pagina=N]: facturas dadas de alta o modificadas desde esa fecha (AUDI_FECHA_MODIF), pocas.
+   - modo=id&id=N: una factura (para ver si una que tenía saldo ya se cobró).
+   campos=… : las columnas a traer (las mismas que ya tiene guardadas Aruki); si no vienen, las de siempre. */
+const FAC_SYNC_DEFAULT = ["CLIE_RAZON_SOCIAL", "PUVE_NOMBRE", "TIFA_NOMBRE", "FACT_NUMERO", "COVE_DESCRIPCION", "FACT_EXTE_NOMBRE",
+  "VEHA_NOMBRE", "FACT_PENDIENTE_CANCELACIO", "FACT_TOTAL", "FACT_FECHA_EMISION", "DESC_ESTADO", "id"];
+async function getFacturasSync(env, params) {
+  const f = (columnName, operator, value) => ({ columnName, operator, value });
+  const modo = params.get("modo") || "";
+  const page = Math.max(1, Math.min(200, Number(params.get("pagina")) || 1));
+  const dateOk = v => /^\d{4}-\d{2}-\d{2}$/.test(v || "");
+  let fields = String(params.get("campos") || "").split(",").map(x => x.trim()).filter(x => /^(id|[A-Z][A-Z0-9_]{1,40})$/.test(x));
+  if (!fields.length) fields = FAC_SYNC_DEFAULT;
+  if (!fields.includes("id")) fields.push("id");
+  if (!fields.includes("FACT_FECHA_EMISION")) fields.push("FACT_FECHA_EMISION");
+  fields = fields.slice(0, 30);
+  const base = [f("FACT_EXTE_NOMBRE", "!=", "Mercado Libre"), f("CLIE_ID_CLIE", "!=", 8192), f("CLIE_ID_CLIE", "!=", 282758)];
+  let filters, sort;
+  if (modo === "todas") {
+    const hasta = params.get("hasta") || "";
+    if (hasta && !dateOk(hasta)) throw new HttpError(400, "Fecha 'hasta' inválida (AAAA-MM-DD).");
+    filters = hasta ? [...base, f("FACT_FECHA_EMISION", "<=", hasta)] : base;
+    sort = { FACT_FECHA_EMISION: ["DESC", 1], id: ["DESC", 2] };
+  } else if (modo === "cambios") {
+    const desde = params.get("desde") || "";
+    if (!dateOk(desde)) throw new HttpError(400, "Fecha 'desde' inválida (AAAA-MM-DD).");
+    filters = [...base, f("AUDI_FECHA_MODIF", ">=", desde)];
+    sort = { id: ["ASC", 1] };
+  } else if (modo === "id") {
+    const id = Number(params.get("id"));
+    if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, "Falta el número interno de la factura.");
+    // el nombre de la columna clave puede variar: se prueban las tres formas y se verifica que vuelva esa factura
+    sort = {};
+    const cols0 = fields.map(field => ({ field }));
+    for (const key of ["FACT_ID_FACT", "id", "ID"]) {
+      const r0 = await runQuery(env, "FACTURA", 1, cols0, [f(key, "=", id)], 5);
+      if (r0.ok && r0.payload.data.length <= 2 && r0.payload.data.every(x => Number(x.id) === id))
+        return { data: r0.payload.data, total: r0.payload.data.length, pageSize: 5, pagina: 1 };
+    }
+    throw new HttpError(502, "YiQi no devolvió esa factura.");
+  } else {
+    throw new HttpError(400, "Modo desconocido (todas, cambios o id).");
+  }
+  const cols = fl => fl.map(field => ({ field, ...(sort[field] ? { sortDirection: sort[field][0], sortOrder: sort[field][1] } : {}) }));
+  let r = await runQuery(env, "FACTURA", page, cols(fields), filters, FAST_PAGE_SIZE);
+  if (!r.ok && fields.length > FAC_SYNC_DEFAULT.length) {   // alguna columna guardada que YiQi ya no acepta
+    fields = FAC_SYNC_DEFAULT;
+    r = await runQuery(env, "FACTURA", page, cols(fields), filters, FAST_PAGE_SIZE);
+  }
+  if (!r.ok) throw new HttpError(502, `YiQi no devolvió las facturas (${r.status || "?"}): ${shortErr(r)}`);
+  return { data: r.payload.data, total: Number(r.payload.total) || r.payload.data.length, pageSize: FAST_PAGE_SIZE, pagina: page };
 }
 
 /* v8.8 Detalle de una factura: renglones de FACTURA_DETALLE (SKU = código del concepto de facturación) */

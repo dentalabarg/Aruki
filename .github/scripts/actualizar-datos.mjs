@@ -11,11 +11,13 @@
   IMPORTANTE: el repositorio es público y los registros de las tareas también.
   Este script nunca imprime datos de YiQi: solo cantidades y tiempos.
 */
-import { gzipSync } from "node:zlib";
+import { gzipSync, gunzipSync } from "node:zlib";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import path from "node:path";
 
 const BASE = process.env.ARUKI_URL || "https://aruki.dentalabarg.workers.dev";
 const KEY = process.env.ARUKI_CACHE_KEY || "";
-const NAMES = ["clientes", "articulos", "facturas"];
+const NAMES = ["clientes", "articulos"];   // v9.1: Facturas va aparte (ver más abajo)
 const CONCURRENCY = 4;
 const RETRIES = 3;
 /* v7.9: cada pedido tiene un tiempo máximo. Antes, si YiQi no contestaba una página de Facturas, la tarea se
@@ -157,6 +159,71 @@ for (const name of NAMES) {
     errors++;
     const msg = error?.name === "TimeoutError" ? "no contestó a tiempo" : error.message;
     console.error(`✘ ${name}: ${msg} (${Math.round((Date.now() - t0) / 1000)} s)`);
+  }
+}
+/* v9.1 Facturas de venta: YiQi pidió (mail del 01/12/2026) no traer las ~67.000 facturas por número de página cada 3 h.
+   - Durante el día: se parte de lo guardado y se traen solo las nuevas o modificadas, los saldos de las que tienen saldo y,
+     una por una, las que se cobraron (js/fac-sync.js, el mismo código que usa la página).
+   - Una vez por día, de madrugada (2 a 7 h de Argentina): la lista completa por tramos de fecha (sin paginar por número). */
+{
+  const t0 = Date.now();
+  try {
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    await import(pathToFileURL(path.join(here, "..", "..", "js", "fac-sync.js")).href);
+    const FAC_SYNC = globalThis.FAC_SYNC;
+    const get = async p => {
+      let last;
+      for (let attempt = 0; attempt <= RETRIES; attempt++) {
+        try {
+          const res = await fetch(`${BASE}${p}`, { headers, signal: AbortSignal.timeout(PAGE_TIMEOUT_MS) });
+          const body = await res.json().catch(() => ({}));
+          if (res.status === 401) throw Object.assign(new Error("el conector no aceptó la clave"), { fatal: true });
+          if (res.status === 404 && !body.error) throw Object.assign(new Error("falta actualizar el conector en Cloudflare (no tiene /facturas-sync)"), { fatal: true });
+          if (!res.ok || body.error) throw new Error(body.error || `HTTP ${res.status}`);
+          return body;
+        } catch (error) {
+          last = error?.name === "TimeoutError" ? new Error("YiQi no contestó a tiempo") : error;
+          if (error.fatal) throw last;
+          if (attempt < RETRIES) await sleep(1500 * (attempt + 1));
+        }
+      }
+      throw last;
+    };
+    // Lo que ya está guardado en el conector
+    let prev = null;
+    try {
+      const r = await fetch(`${BASE}/cache/facturas`, { headers: { "X-Aruki-Key": KEY }, signal: AbortSignal.timeout(PUT_TIMEOUT_MS) });
+      if (r.ok) prev = JSON.parse(gunzipSync(Buffer.from(await r.arrayBuffer())).toString("utf8"));
+    } catch { prev = null; }
+    const horaAR = Number(new Intl.DateTimeFormat("es-AR", { timeZone: "America/Argentina/Buenos_Aires", hour: "numeric", hourCycle: "h23" }).format(new Date()));
+    const ultimaCompleta = Number(prev?.completo) || 0;
+    const completa = !prev?.rows?.length || process.env.FACTURAS === "completa"
+      || (horaAR >= 2 && horaAR < 7 && Date.now() - ultimaCompleta > 20 * 3600000);
+    const columns = prev?.columns || [];
+    const campos = columns.map(c => c && c.field).filter(Boolean).join(",");
+    const fecha = Date.now();
+    let rows, detalle;
+    if (completa) {
+      const r = await FAC_SYNC.todas(get, campos, null, AbortSignal.timeout(DATASET_MAX_MS));
+      if (r.aborted) throw new Error("se pasó del tiempo máximo trayendo la lista completa");
+      rows = r.rows; detalle = `lista completa en ${r.pedidos} pedidos por tramos de fecha`;
+    } else {
+      const r = await FAC_SYNC.actualizar(get, prev.rows, Number(prev.fecha) || 0, campos, null, null);
+      rows = r.rows; detalle = `${r.cambios} nuevas o modificadas, ${r.revisadas} revisadas una por una${r.faltan ? ` (${r.faltan} quedan para la próxima)` : ""}`;
+    }
+    if (!rows.length) throw new Error("YiQi no devolvió facturas");
+    const payload = { rows, columns, total: rows.length, modo: "tramos", motivo: "", fecha, completo: completa ? fecha : ultimaCompleta };
+    const gz = gzipSync(JSON.stringify(payload));
+    const res = await fetch(`${BASE}/cache/facturas?registros=${rows.length}&fecha=${fecha}`, {
+      method: "PUT", headers: { ...headers, "Content-Type": "application/octet-stream" }, body: gz,
+      signal: AbortSignal.timeout(PUT_TIMEOUT_MS)
+    });
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok || out.error) throw new Error(out.error || `no se pudo guardar (HTTP ${res.status})`);
+    console.log(`✔ facturas: ${rows.length} registros (${detalle}), ${Math.round(gz.length / 1024)} KB, ${Math.round((Date.now() - t0) / 1000)} s`);
+  } catch (error) {
+    errors++;
+    console.error(`✘ facturas: ${error.message} (${Math.round((Date.now() - t0) / 1000)} s)`);
   }
 }
 process.exit(errors ? 1 : 0);
