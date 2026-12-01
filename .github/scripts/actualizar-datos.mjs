@@ -1,5 +1,5 @@
 /*
-  ARUKI — Tarea automática (GitHub Actions, cada 3 horas)
+  ARUKI — Tarea automática (GitHub Actions; v9.2: horarios abajo, en "Qué toca hacer")
   ------------------------------------------------------------
   Baja Clientes, Artículos y Facturas de YiQi a través del conector de Cloudflare
   (las mismas rutas que usa la página) y los deja guardados, comprimidos, en el conector
@@ -100,72 +100,113 @@ async function getParte(parte) {
   for (let p = 2; p <= pages; p++) rows.push(...(await getPage("cobranzas", p, extra)).data);
   return rows;
 }
-async function getCobranzas() {
-  const [emitidas, entregadas, saldos, pagos] = [await getParte("emitidas"), await getParte("entregadas"), await getParte("saldos"), await getParte("pagos")];
-  return { facturas: [...emitidas, ...entregadas], saldos, pagos };
+async function getCobranzas(conPagos) {
+  const emitidas = await getParte("emitidas"), entregadas = await getParte("entregadas"), saldos = await getParte("saldos");
+  return { facturas: [...emitidas, ...entregadas], saldos, pagos: conPagos ? await getParte("pagos") : null };
 }
 
-/* v7.8: la tarea se intenta cada hora; si la última actualización automática es reciente, no hace nada
-   (a mano, con "Run workflow", siempre actualiza). */
-const MIN_HORAS = 2.75;
-if (process.env.FORZAR !== "si") {
+/* ---------- v9.2 Qué toca hacer (hora de Argentina, UTC−3 todo el año) ----------
+   Decidido con el usuario el 01/12/2026, después del mail de YiQi:
+   - Saldos (Cuentas corrientes: facturas con pendiente y saldos a favor), Clientes y Artículos: cada 3 h → 1, 4, 7, 10, 13, 16, 19 y 22.
+   - Facturas de venta (solo nuevas o modificadas) y "Último pago" de Cuentas corrientes: a las 7 y a las 13.
+   - Lista completa de facturas (por tramos de fecha, sin el pendiente): a las 2; si falla, se reintenta en las corridas
+     siguientes, nunca desde las 7.
+   La tarea la despierta el conector de Cloudflare a esas horas (y GitHub la prueba cada hora por las dudas): cada parte se
+   hace solo si desde su último horario no se actualizó (ni con un botón de Aruki). "Run workflow" a mano = todo menos la
+   lista completa (con facturas = completa, también esa). */
+const AR = 3 * 3600000;
+const H_SALDOS = [1, 4, 7, 10, 13, 16, 19, 22];
+const H_FACTURAS = [7, 13];
+const H_COMPLETA = 2, COMPLETA_HASTA = 7;
+const TOLERANCIA = 15 * 60000;
+const INICIO = Date.now();
+const AHORA = Number(process.env.ARUKI_AHORA) || INICIO;   // ARUKI_AHORA solo para pruebas
+const reloj = () => AHORA + (Date.now() - INICIO);
+const horaAR = new Date(AHORA - AR).getUTCHours();
+/* El último momento (de hoy o de ayer) de esas horas que ya pasó */
+function ultimoTurno(horas) {
+  const ar = new Date(AHORA - AR);
+  const medianoche = Date.UTC(ar.getUTCFullYear(), ar.getUTCMonth(), ar.getUTCDate()) + AR;
+  let best = 0;
+  for (const d of [0, -1]) for (const h of horas) {
+    const t = medianoche + d * 86400000 + h * 3600000;
+    if (t <= AHORA && t > best) best = t;
+  }
+  return best;
+}
+const FORZAR = process.env.FORZAR === "si";
+const FACT_COMPLETA = process.env.FACTURAS === "completa";
+
+let meta = {};
+try {
+  const r = await fetch(`${BASE}/cache`, { headers, signal: AbortSignal.timeout(PAGE_TIMEOUT_MS) });
+  meta = r.ok ? (await r.json()).datos || {} : {};
+} catch { meta = {}; }
+const ultima = n => Math.max(Number(meta[n]?.robot) || 0, Number(meta[n]?.fecha) || 0);
+const toca = (n, horas) => ultima(n) < ultimoTurno(horas) - TOLERANCIA;
+
+const hacerFacturas = FORZAR || FACT_COMPLETA || toca("facturas", H_FACTURAS);
+const quizasCompleta = FACT_COMPLETA || !meta.facturas || (horaAR >= H_COMPLETA && horaAR < COMPLETA_HASTA);
+const hacerSaldos = FORZAR || hacerFacturas || toca("cobranzas", H_SALDOS);
+const hacerPagos = FORZAR || hacerFacturas;
+const otros = NAMES.filter(n => FORZAR || toca(n, H_SALDOS));
+if (!hacerSaldos && !otros.length && !hacerFacturas && !quizasCompleta) {
+  console.log(`Nada para actualizar ahora (${horaAR} h de Argentina).`);
+  process.exit(0);
+}
+
+async function bajarGuardado(name) {
   try {
-    const r = await fetch(`${BASE}/cache`, { headers, signal: AbortSignal.timeout(PAGE_TIMEOUT_MS) });
-    const meta = r.ok ? (await r.json()).datos || {} : {};
-    const last = Math.max(0, ...Object.values(meta).map(d => Number(d.robot) || 0));
-    const horas = (Date.now() - last) / 3600000;
-    if (last && horas < MIN_HORAS) {
-      console.log(`Sin cambios: la última actualización automática fue hace ${horas.toFixed(1)} h (se actualiza cada ~3 h).`);
-      process.exit(0);
-    }
-  } catch { /* si no se puede saber, se actualiza igual */ }
+    const r = await fetch(`${BASE}/cache/${name}`, { headers: { "X-Aruki-Key": KEY }, signal: AbortSignal.timeout(PUT_TIMEOUT_MS) });
+    return r.ok ? JSON.parse(gunzipSync(Buffer.from(await r.arrayBuffer())).toString("utf8")) : null;
+  } catch { return null; }
+}
+async function subir(name, payload, registros) {
+  const gz = gzipSync(JSON.stringify(payload));
+  const res = await fetch(`${BASE}/cache/${name}?registros=${registros}&fecha=${payload.fecha}`, {
+    method: "PUT", headers: { ...headers, "Content-Type": "application/octet-stream" }, body: gz,
+    signal: AbortSignal.timeout(PUT_TIMEOUT_MS)
+  });
+  const out = await res.json().catch(() => ({}));
+  if (!res.ok || out.error) throw new Error(out.error || `no se pudo guardar (HTTP ${res.status})`);
+  return gz.length;
 }
 
 let errors = 0;
-{
+let prevCob = null;
+let saldosFacturas = null;   // facturas con pendiente (de esta corrida o las guardadas): de acá sale el pendiente de Facturas
+if (hacerSaldos) {
   const t0 = Date.now();
   try {
-    const c = await getCobranzas();
-    const fecha = Date.now();
-    const gz = gzipSync(JSON.stringify({ rows: c.facturas, saldos: c.saldos, pagos: c.pagos, fecha }));
-    const res = await fetch(`${BASE}/cache/cobranzas?registros=${c.facturas.length}&fecha=${fecha}`, {
-      method: "PUT", headers: { ...headers, "Content-Type": "application/octet-stream" }, body: gz,
-      signal: AbortSignal.timeout(PUT_TIMEOUT_MS)
-    });
-    const out = await res.json().catch(() => ({}));
-    if (!res.ok || out.error) throw new Error(out.error || `no se pudo guardar (HTTP ${res.status})`);
-    console.log(`✔ cobranzas: ${c.facturas.length} facturas con saldo, ${c.saldos.length} saldos a favor, ${c.pagos.length} últimos pagos, ${Math.round(gz.length / 1024)} KB, ${Math.round((Date.now() - t0) / 1000)} s`);
+    if (!hacerPagos) prevCob = await bajarGuardado("cobranzas");
+    const c = await getCobranzas(hacerPagos || !Array.isArray(prevCob?.pagos));
+    const pagos = c.pagos || prevCob.pagos;
+    const fecha = reloj();
+    const kb = await subir("cobranzas", { rows: c.facturas, saldos: c.saldos, pagos, fecha, pagosFecha: c.pagos ? fecha : (prevCob.pagosFecha || prevCob.fecha || 0) }, c.facturas.length);
+    saldosFacturas = c.facturas;
+    console.log(`✔ cobranzas: ${c.facturas.length} facturas con saldo, ${c.saldos.length} saldos a favor, ${c.pagos ? `${pagos.length} últimos pagos` : "último pago sin cambios"}, ${Math.round(kb / 1024)} KB, ${Math.round((Date.now() - t0) / 1000)} s`);
   } catch (error) {
     errors++;
     console.error(`✘ cobranzas: ${error.message}`);
   }
 }
-for (const name of NAMES) {
+for (const name of otros) {
   const t0 = Date.now();
   try {
     const r = await getAll(name);
     if (r.failed.length) throw new Error(`no se pudieron bajar ${r.failed.length} de ${r.totalPages} páginas${r.lastError ? ` (${r.lastError})` : ""}`);
     if (!r.rows.length) throw new Error("YiQi no devolvió registros");
-    const fecha = Date.now();
-    const gz = gzipSync(JSON.stringify({ rows: r.rows, columns: r.columns, total: r.total, modo: r.modo, motivo: r.motivo, fecha }));
-    const res = await fetch(`${BASE}/cache/${name}?registros=${r.rows.length}&fecha=${fecha}`, {
-      method: "PUT", headers: { ...headers, "Content-Type": "application/octet-stream" }, body: gz,
-      signal: AbortSignal.timeout(PUT_TIMEOUT_MS)
-    });
-    const out = await res.json().catch(() => ({}));
-    if (!res.ok || out.error) throw new Error(out.error || `no se pudo guardar (HTTP ${res.status})`);
-    console.log(`✔ ${name}: ${r.rows.length} registros (${r.totalPages} páginas, ${r.modo || "?"}), ${Math.round(gz.length / 1024)} KB comprimidos, ${Math.round((Date.now() - t0) / 1000)} s`);
+    const fecha = reloj();
+    const kb = await subir(name, { rows: r.rows, columns: r.columns, total: r.total, modo: r.modo, motivo: r.motivo, fecha }, r.rows.length);
+    console.log(`✔ ${name}: ${r.rows.length} registros (${r.totalPages} páginas, ${r.modo || "?"}), ${Math.round(kb / 1024)} KB comprimidos, ${Math.round((Date.now() - t0) / 1000)} s`);
   } catch (error) {
     errors++;
     const msg = error?.name === "TimeoutError" ? "no contestó a tiempo" : error.message;
     console.error(`✘ ${name}: ${msg} (${Math.round((Date.now() - t0) / 1000)} s)`);
   }
 }
-/* v9.1 Facturas de venta: YiQi pidió (mail del 01/12/2026) no traer las ~67.000 facturas por número de página cada 3 h.
-   - Durante el día: se parte de lo guardado y se traen solo las nuevas o modificadas, los saldos de las que tienen saldo y,
-     una por una, las que se cobraron (js/fac-sync.js, el mismo código que usa la página).
-   - Una vez por día, de madrugada (2 a 7 h de Argentina): la lista completa por tramos de fecha (sin paginar por número). */
-{
+/* Facturas de venta (v9.1 / v9.2, ver js/fac-sync.js): nunca por número de página ni pidiendo el pendiente */
+if (hacerFacturas || quizasCompleta) {
   const t0 = Date.now();
   try {
     const here = path.dirname(fileURLToPath(import.meta.url));
@@ -189,38 +230,32 @@ for (const name of NAMES) {
       }
       throw last;
     };
-    // Lo que ya está guardado en el conector
-    let prev = null;
-    try {
-      const r = await fetch(`${BASE}/cache/facturas`, { headers: { "X-Aruki-Key": KEY }, signal: AbortSignal.timeout(PUT_TIMEOUT_MS) });
-      if (r.ok) prev = JSON.parse(gunzipSync(Buffer.from(await r.arrayBuffer())).toString("utf8"));
-    } catch { prev = null; }
-    const horaAR = Number(new Intl.DateTimeFormat("es-AR", { timeZone: "America/Argentina/Buenos_Aires", hour: "numeric", hourCycle: "h23" }).format(new Date()));
+    const prev = await bajarGuardado("facturas");
     const ultimaCompleta = Number(prev?.completo) || 0;
-    const completa = !prev?.rows?.length || process.env.FACTURAS === "completa"
-      || (horaAR >= 2 && horaAR < 7 && Date.now() - ultimaCompleta > 20 * 3600000);
-    const columns = prev?.columns || [];
-    const campos = columns.map(c => c && c.field).filter(Boolean).join(",");
-    const fecha = Date.now();
-    let rows, detalle;
-    if (completa) {
-      const r = await FAC_SYNC.todas(get, campos, null, AbortSignal.timeout(DATASET_MAX_MS));
-      if (r.aborted) throw new Error("se pasó del tiempo máximo trayendo la lista completa");
-      rows = r.rows; detalle = `lista completa en ${r.pedidos} pedidos por tramos de fecha`;
+    const completa = FACT_COMPLETA || !prev?.rows?.length
+      || (horaAR >= H_COMPLETA && horaAR < COMPLETA_HASTA && ultimaCompleta < ultimoTurno([H_COMPLETA]) - TOLERANCIA);
+    if (!completa && !hacerFacturas) {
+      console.log("· facturas: no toca ahora (la lista completa de esta noche ya está hecha).");
     } else {
-      const r = await FAC_SYNC.actualizar(get, prev.rows, Number(prev.fecha) || 0, campos, null, null);
-      rows = r.rows; detalle = `${r.cambios} nuevas o modificadas, ${r.revisadas} revisadas una por una${r.faltan ? ` (${r.faltan} quedan para la próxima)` : ""}`;
+      if (!saldosFacturas) saldosFacturas = (prevCob || await bajarGuardado("cobranzas"))?.rows || null;
+      if (!Array.isArray(saldosFacturas)) throw new Error("no hay saldos guardados para poner el pendiente de cada factura");
+      const columns = prev?.columns || [];
+      const campos = columns.map(c => c && c.field).filter(Boolean).join(",");
+      const fecha = reloj();
+      let rows, detalle;
+      if (completa) {
+        const r = await FAC_SYNC.todas(get, campos, null, AbortSignal.timeout(DATASET_MAX_MS));
+        if (r.aborted) throw new Error("se pasó del tiempo máximo trayendo la lista completa");
+        rows = FAC_SYNC.aplicarSaldos(r.rows, saldosFacturas);
+        detalle = `lista completa en ${r.pedidos} pedidos por tramos de fecha`;
+      } else {
+        const r = await FAC_SYNC.actualizar(get, prev.rows, Number(prev.fecha) || 0, campos, saldosFacturas, null, null);
+        rows = r.rows; detalle = `${r.cambios} nuevas o modificadas`;
+      }
+      if (!rows.length) throw new Error("YiQi no devolvió facturas");
+      const kb = await subir("facturas", { rows, columns, total: rows.length, modo: "tramos", motivo: "", fecha, completo: completa ? fecha : ultimaCompleta }, rows.length);
+      console.log(`✔ facturas: ${rows.length} registros (${detalle}), ${Math.round(kb / 1024)} KB, ${Math.round((Date.now() - t0) / 1000)} s`);
     }
-    if (!rows.length) throw new Error("YiQi no devolvió facturas");
-    const payload = { rows, columns, total: rows.length, modo: "tramos", motivo: "", fecha, completo: completa ? fecha : ultimaCompleta };
-    const gz = gzipSync(JSON.stringify(payload));
-    const res = await fetch(`${BASE}/cache/facturas?registros=${rows.length}&fecha=${fecha}`, {
-      method: "PUT", headers: { ...headers, "Content-Type": "application/octet-stream" }, body: gz,
-      signal: AbortSignal.timeout(PUT_TIMEOUT_MS)
-    });
-    const out = await res.json().catch(() => ({}));
-    if (!res.ok || out.error) throw new Error(out.error || `no se pudo guardar (HTTP ${res.status})`);
-    console.log(`✔ facturas: ${rows.length} registros (${detalle}), ${Math.round(gz.length / 1024)} KB, ${Math.round((Date.now() - t0) / 1000)} s`);
   } catch (error) {
     errors++;
     console.error(`✘ facturas: ${error.message} (${Math.round((Date.now() - t0) / 1000)} s)`);

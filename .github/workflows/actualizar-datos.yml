@@ -1,14 +1,25 @@
-# ARUKI — Tarea automática: cada 3 horas baja Clientes, Artículos y Facturas de YiQi
+# ARUKI — Tarea automática: baja de YiQi Cuentas corrientes, Clientes, Artículos y Facturas
 # (a través del conector de Cloudflare) y los deja guardados en el conector.
+# v9.2: horarios (hora de Argentina) en .github/scripts/actualizar-datos.mjs: saldos, Clientes y Artículos cada 3 h
+# (1, 4, 7, 10, 13, 16, 19, 22), Facturas de venta a las 7 y a las 13, lista completa de facturas a las 2.
 # Ver .github/scripts/actualizar-datos.mjs. Se puede correr a mano desde la pestaña Actions → Run workflow.
 name: Actualizar datos de Aruki
 
 on:
   schedule:
     # v7.8: GitHub se saltea a veces las corridas programadas, así que se intenta cada hora y el script
-    # solo trabaja si la última actualización automática tiene 2 h 45 min o más (queda ~cada 3 h).
+    # solo hace lo que le toca según la hora (v9.2). El conector de Cloudflare la despierta puntual a esas horas.
     - cron: "17 * * * *"
   workflow_dispatch:
+    inputs:
+      origen:
+        description: "Quién la corre (el conector manda 'despertador'; a mano dejalo como está)"
+        required: false
+        default: "manual"
+      facturas:
+        description: "Escribí 'completa' para bajar también la lista completa de facturas"
+        required: false
+        default: ""
 
 permissions:
   contents: write   # solo para el archivo .github/keepalive.txt (ver el último paso)
@@ -31,7 +42,9 @@ jobs:
       - name: Bajar de YiQi y guardar en el conector
         env:
           ARUKI_CACHE_KEY: ${{ secrets.ARUKI_CACHE_KEY }}
-          FORZAR: ${{ github.event_name == 'workflow_dispatch' && 'si' || '' }}
+          # A mano ("Run workflow") actualiza todo; si la despierta el conector, solo lo que toca por horario
+          FORZAR: ${{ github.event_name == 'workflow_dispatch' && inputs.origen != 'despertador' && 'si' || '' }}
+          FACTURAS: ${{ inputs.facturas }}
         run: node .github/scripts/actualizar-datos.mjs
 
       # GitHub pausa las tareas programadas si el repositorio pasa 60 días sin cambios.

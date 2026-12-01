@@ -4,8 +4,21 @@
    Se actualiza en cada cambio pedido: subir LATEST_VERSION y
    agregar un bloque nuevo AL PRINCIPIO del array.
    ============================================================ */
-const LATEST_VERSION = "9.1";
+const LATEST_VERSION = "9.2";
 const CHANGELOG = [
+  {
+    version: "9.2",
+    date: "2026-12-01",
+    title: "Nuevos horarios de actualización (menos carga para YiQi)",
+    items: [
+      { type: "mejora", text: "Cuentas corrientes: las facturas con saldo pendiente y los saldos a favor se actualizan solos cada 3 horas (1, 4, 7, 10, 13, 16, 19 y 22 h). Ya no se piden dos veces en cada actualización." },
+      { type: "mejora", text: "Facturas de venta: se actualizan solas a las 7 y a las 13 (solo las nuevas o modificadas) y la lista completa se renueva todas las noches a las 2." },
+      { type: "mejora", text: "El pendiente de cada factura sale siempre de los saldos de Cuentas corrientes: las consultas de facturas ya no lo piden (es lo que más le cuesta calcular a YiQi)." },
+      { type: "mejora", text: "«Último pago» se actualiza a las 7 y a las 13. El botón «Actualizar desde YiQi» de Cuentas corrientes trae solo lo pendiente y los saldos a favor." },
+      { type: "mejora", text: "Al pasar el mouse por «Actualizar desde YiQi» y por «Facturas» se explica qué trae cada uno." },
+      { type: "mejora", text: "La página ya no baja facturas ni saldos de YiQi por su cuenta: solo la tarea automática o los botones." }
+    ]
+  },
   {
     version: "9.1",
     date: "2026-12-01",

@@ -89,33 +89,39 @@ function facFiltrosTxt(){
   return f.join(" · ");
 }
 
-/* v9.1 (pedido de YiQi): las facturas ya no se traen por número de página. Ver js/fac-sync.js */
+/* v9.1 (pedido de YiQi): las facturas ya no se traen por número de página. Ver js/fac-sync.js
+   v9.2: nunca se pide el pendiente: sale de los saldos de Cuentas corrientes (los guardados en el servidor, que la tarea
+   automática actualiza cada 3 h; si no, los de esta computadora). */
 async function facSyncGet(path){
   const r = await srvFetch(path);
   const j = await r.json().catch(() => ({}));
-  if (r.status === 404 && !j.error) throw Object.assign(new Error("Hay que actualizar el conector de Cloudflare para actualizar las facturas."), { viejo: true });
+  if (r.status === 404 && !j.error) throw new Error("Hay que actualizar el conector de Cloudflare para actualizar las facturas.");
   if (!r.ok || j.error) throw new Error(j.error || `El conector respondió ${r.status}.`);
   return j;
+}
+async function facSaldos(){
+  const srv = await srvGet("cobranzas").catch(() => null);
+  const loc = await cacheGet("cobranzas").catch(() => null);
+  const best = [srv, loc].filter(x => x && Array.isArray(x.rows)).sort((a, b) => (Number(b.fecha) || 0) - (Number(a.fecha) || 0))[0];
+  return best ? best.rows : null;
 }
 const facCampos = m => (m.columns || []).map(c => c && c.field).filter(Boolean).join(",");
 const facturasModule = createDataModule({
   endpoint: `${WORKER_BASE}/facturas`,
   async fetchAll(m, signal, progress){
-    try {
-      const r = await FAC_SYNC.todas(facSyncGet, facCampos(m), p => progress(`${numberFormatter.format(p.filas)} facturas traídas (hasta el ${p.hasta ? p.hasta.split("-").reverse().join("/") : "…"}).`, Math.min(0.95, p.filas / 70000)), signal);
-      return { rows: r.rows, columns: m.columns, total: r.rows.length, modo: "tramos", motivo: "", failed: [], aborted: !!r.aborted };
-    } catch (error) {
-      if (!error.viejo) throw error;
-      return loadAllPages(`${WORKER_BASE}/facturas`, signal, () => progress("Cargando (conector viejo)…", 0.5));   // conector sin actualizar
-    }
+    const r = await FAC_SYNC.todas(facSyncGet, facCampos(m), p => progress(`${numberFormatter.format(p.filas)} facturas traídas (hasta el ${p.hasta ? p.hasta.split("-").reverse().join("/") : "…"}).`, Math.min(0.95, p.filas / 70000)), signal);
+    const rows = FAC_SYNC.aplicarSaldos(r.rows, await facSaldos());
+    return { rows, columns: m.columns, total: rows.length, modo: "tramos", motivo: "", failed: [], aborted: !!r.aborted };
   },
   async fetchUpdate(m, signal, progress){
-    const r = await FAC_SYNC.actualizar(facSyncGet, m.rows, m.savedAt, facCampos(m), progress, signal);
+    const r = await FAC_SYNC.actualizar(facSyncGet, m.rows, m.savedAt, facCampos(m), await facSaldos(), progress, signal);
     return { rows: r.rows, columns: m.columns, total: r.rows.length, modo: m.modo, motivo: m.motivo, failed: [], aborted: !!r.aborted };
   },
+  autoYiqi: false,   // v9.2: la página no baja facturas de YiQi por su cuenta (tarea automática a las 7 y a las 13, o el botón)
+  scheduleText: "Se actualizan solas a las 7 y a las 13, y la lista completa todas las noches",
   cache: { key: "facturas", maxAgeHours: 4 },   // v7.3: guardadas en la computadora y en el servidor
   serverCache: "facturas",
-  syncTitle: "Traer las facturas actualizadas desde YiQi",
+  syncTitle: "Trae de YiQi las facturas nuevas o modificadas desde la última actualización. Se actualiza solo a las 7 y a las 13; la lista completa se renueva todas las noches.",
   viewSize: 50,
   loadingTitle: "Cargando todas las facturas desde YiQi",
   idleText: "Aruki carga todas las facturas al abrir este módulo.",

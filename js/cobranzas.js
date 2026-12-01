@@ -12,7 +12,6 @@
    ============================================================ */
 const COB_ENDPOINT = `${WORKER_BASE}/cobranzas`;
 const COB_PARTES = ["emitidas", "entregadas", "saldos", "pagos"];
-const COB_MAX_AGE = 4 * 3600000;
 /* v8.4: tramos como antes (0–30, 31–60…; decisión del usuario) + "más de 365", de verde a bordó */
 const COB_BUCKETS = [
   { min: 0, max: 30, t: "0–30 días", c: "#2f9e6e" },
@@ -578,10 +577,17 @@ async function cobRefresh(){
   const step = () => { done++; btn.textContent = `Actualizando… (${done})`; };
   if (!cob.data) cobMsg("Trayendo de YiQi las facturas con saldo, los saldos a favor y los últimos pagos… (puede tardar un minuto)");
   try {
+    /* v9.2: el botón trae solo lo pendiente y los saldos a favor; el "Último pago" se mantiene (lo actualiza la tarea
+       automática a las 7 y a las 13). Si todavía no hay ninguno, se trae también. */
+    const prevPagos = cob.raw && Array.isArray(cob.raw.pagos) ? cob.raw : null;
     const parts = {};
-    for (const p of COB_PARTES) parts[p] = await cobFetchParte(p, step);
+    for (const p of COB_PARTES) {
+      if (p === "pagos" && prevPagos) continue;
+      parts[p] = await cobFetchParte(p, step);
+    }
     const fecha = Date.now();
-    const raw = { rows: [...parts.emitidas, ...parts.entregadas], saldos: parts.saldos, pagos: parts.pagos, fecha };
+    const raw = { rows: [...parts.emitidas, ...parts.entregadas], saldos: parts.saldos,
+      pagos: parts.pagos || prevPagos.pagos, pagosFecha: parts.pagos ? fecha : (prevPagos.pagosFecha || prevPagos.fecha || 0), fecha };
     cob.loading = false;
     cobApply(raw, fecha);
     cacheSet("cobranzas", raw);
@@ -607,7 +613,8 @@ const cobranzasModule = {
     const saved = await cacheGet("cobranzas");
     if (saved && Array.isArray(saved.rows)) {
       cobApply(saved, Number(saved.fecha) || 0);
-      if (!(await cobSyncFromServer()) && Date.now() - cob.savedAt >= COB_MAX_AGE) cobRefresh();
+      // v9.2: no se baja de YiQi por su cuenta (lo hace la tarea automática cada 3 h, o el botón)
+      await cobSyncFromServer();
       return;
     }
     cobMsg("Trayendo los datos guardados…");

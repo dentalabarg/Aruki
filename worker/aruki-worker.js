@@ -34,7 +34,8 @@
     La misma clave va en GitHub → Settings → Secrets and variables → Actions → ARUKI_CACHE_KEY.
 
   Despertador de la tarea automática (v7.9, opcional): GitHub se saltea muchas corridas programadas, así que
-  el conector la "despierta" cada 3 horas con un Cron Trigger de Cloudflare (Settings → Triggers → Cron Triggers).
+  el conector la "despierta" con un Cron Trigger de Cloudflare (Settings → Triggers → Cron Triggers).
+  v9.2: el disparador va CADA HORA ("5 * * * *") y despertarTarea() elige las horas (ver DESPERTAR_HORAS_AR).
   - GITHUB_TOKEN (secret): token de GitHub con permiso "Actions: Read and write" solo para el repositorio Aruki.
   - GITHUB_REPO (opcional, por defecto dentalabarg/Aruki)
 
@@ -54,7 +55,7 @@ const REMEMBER_SESSION_DAYS = 30;
 export default {
   // v7.9: Cron Trigger de Cloudflare → le pide a GitHub que corra la tarea "Actualizar datos de Aruki"
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(despertarTarea(env, event?.cron || ""));
+    ctx.waitUntil(despertarTarea(env, event?.cron || "", event?.scheduledTime));
   },
 
   async fetch(request, env) {
@@ -534,7 +535,15 @@ async function cacheMeta(env) {
    puntual: cada 3 h llama a la API de GitHub (workflow_dispatch), que arranca la tarea en el momento.
    Gasta casi nada (un solo pedido); los datos los sigue bajando la tarea de GitHub. */
 const DESPERTADOR_KEY = "robot-despertador";
-async function despertarTarea(env, cron) {
+/* v9.2: el Cron Trigger de Cloudflare pasa a ser cada hora ("5 * * * *") y acá se elige cuándo despertar la tarea
+   (hora de Argentina): saldos cada 3 h (1, 4, 7, 10, 13, 16, 19, 22), lista completa de facturas a las 2 (reintento a las 4),
+   Facturas de venta a las 7 y a las 13 (coinciden con saldos). Qué baja en cada caso lo decide la tarea
+   (.github/scripts/actualizar-datos.mjs). Si el disparador sigue siendo el viejo (cada 3 h), despierta siempre. */
+const DESPERTAR_HORAS_AR = new Set([1, 2, 4, 7, 10, 13, 16, 19, 22]);
+async function despertarTarea(env, cron, scheduledTime) {
+  const horaAR = (new Date(Number(scheduledTime) || Date.now()).getUTCHours() + 21) % 24;
+  const cadaHora = /^\S+\s+\*\s+\*\s+\*\s+\*$/.test(String(cron || "").trim());
+  if (cadaHora && !DESPERTAR_HORAS_AR.has(horaAR)) return;
   const token = String(env.GITHUB_TOKEN || "").trim();
   const repo = String(env.GITHUB_REPO || "dentalabarg/Aruki").trim();
   let estado;
@@ -551,7 +560,7 @@ async function despertarTarea(env, cron) {
           "User-Agent": "aruki-worker",
           "Content-Type": "application/json"
         },
-        body: JSON.stringify({ ref: "main" })
+        body: JSON.stringify({ ref: "main", inputs: { origen: "despertador" } })
       });
       estado = res.status === 204 ? { ok: true }
         : { ok: false, status: res.status, error: (await res.text().catch(() => "")).slice(0, 200) };
@@ -559,7 +568,7 @@ async function despertarTarea(env, cron) {
       estado = { ok: false, error: String(error?.message || error).slice(0, 200) };
     }
   }
-  if (env.ARUKI_KV) await env.ARUKI_KV.put(DESPERTADOR_KEY, JSON.stringify({ ...estado, cron, fecha: Date.now() })).catch(() => {});
+  if (env.ARUKI_KV) await env.ARUKI_KV.put(DESPERTADOR_KEY, JSON.stringify({ ...estado, cron, horaAR, fecha: Date.now() })).catch(() => {});
 }
 
 async function cacheRead(env, name, corsHeaders) {
@@ -602,7 +611,7 @@ async function cacheWrite(request, env, session, name, url) {
      emitidas / entregadas → facturas en ese estado con saldo pendiente >= 1 (todas las fechas)
      saldos                → clientes con saldo no imputado (a favor) >= 1
      pagos                 → última fecha de recibo por cliente (MAX de FACT_FECHA_DE_ULTIMO_COBR, últimos 2 años)
-   Las exclusiones (Mercado Libre, facturas de $1, pruebas) las hace la página. */
+   Las exclusiones (Mercado Libre, facturas de $1, pruebas) las hace la página (v9.2: Mercado Libre y 8192 también la consulta). */
 const COB_FACT_COLS = ["id", "CLIE_ID_CLIE", "CLIE_RAZON_SOCIAL", "CLIE_NOMBRE", "VEHA_NOMBRE", "PUVE_NOMBRE", "TIFA_NOMBRE",
   "FACT_NUMERO", "FACT_FECHA_EMISION", "FACT_FECHA_VENCIMIENTO", "FACT_TOTAL", "FACT_PENDIENTE_CANCELACIO", "MON1_NOMBRE",
   "COVE_DESCRIPCION", "FACT_EXTE_NOMBRE", "DESC_ESTADO"];
@@ -695,7 +704,12 @@ async function getCobranzasParte(env, parte, page) {
   const f = (columnName, operator, value) => ({ columnName, operator, value });
   if (parte === "emitidas" || parte === "entregadas") {
     const estado = parte === "emitidas" ? "Emitida" : "Entregada";
-    const filters = [[f("DESC_ESTADO", "=", estado), f("FACT_PENDIENTE_CANCELACIO", ">=", 1)]];
+    // v9.2: Mercado Libre y Consumidor Final (8192) se sacan ya en la consulta (la página igual los excluía), así YiQi
+    // devuelve menos. Si YiQi rechaza esos filtros, se pide como antes.
+    const filters = [
+      [f("DESC_ESTADO", "=", estado), f("FACT_PENDIENTE_CANCELACIO", ">=", 1), f("FACT_EXTE_NOMBRE", "!=", "Mercado Libre"), f("CLIE_ID_CLIE", "!=", 8192)],
+      [f("DESC_ESTADO", "=", estado), f("FACT_PENDIENTE_CANCELACIO", ">=", 1)]
+    ];
     let fields = COB_FACT_COLS;
     const cols = fl => fl.map(field => ({ field, ...(field === "FACT_FECHA_EMISION" ? { sortDirection: "ASC", sortOrder: 1 } : {}) }));
     let r = await cobQuery(env, "FACTURA", page, cols(fields), filters);

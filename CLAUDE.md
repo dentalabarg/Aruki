@@ -58,6 +58,18 @@ Al entrar se abre Cuentas corrientes (`showModule("cobranzas")` en core.js tras 
   (**un cobro NO cambia AUDI_FECHA_MODIF**, comprobado). `campos=` = columnas guardadas. Filtros base ML / 8192 / 282758.
   createDataModule: hooks `cfg.fetchAll(m, signal, progress)` y `cfg.fetchUpdate(m, signal, progress)`. Robot: facturas aparte de
   NAMES; lista completa solo entre 2 y 7 h de Argentina si la última completa tiene > 20 h (`completo` en el payload) o `FACTURAS=completa`.
+- v9.2 **Horarios decididos con el usuario** (hora AR): saldos (Cuentas corrientes: emitidas/entregadas con pendiente + saldos a favor),
+  Clientes y Artículos cada 3 h (1, 4, 7, 10, 13, 16, 19, 22); Facturas de venta (solo `modo=cambios`) y «Último pago» (`parte=pagos`) a las
+  7 y 13; lista completa (`modo=todas`) a las 2 (reintento hasta las 7). El robot decide con `ultimoTurno()` (parte hecha si su
+  max(robot, fecha) ≥ último horario − 15 min; `ARUKI_AHORA` para pruebas); a mano = todo salvo completa (input `facturas=completa`).
+  **Nunca se pide el pendiente en /facturas-sync**: `FAC_SYNC.aplicarSaldos(rows, saldos)` lo pone desde las facturas de /cobranzas
+  (no está = 0; sin saldos no toca nada). Ya no hay revisión una por una (`modo=id` queda en el Worker sin uso). Worker: /cobranzas
+  emitidas/entregadas filtra ML y 8192 en la consulta (si YiQi lo rechaza, sin esos filtros); `scheduled()` con Cron Trigger CADA HORA
+  (`5 * * * *`) despierta solo en `DESPERTAR_HORAS_AR` (si el cron sigue siendo el viejo, siempre) con input `origen=despertador`
+  (el workflow pone `FORZAR=si` solo si no viene del despertador). Página: `cfg.autoYiqi:false` + `cfg.scheduleText` en Facturas
+  (no baja de YiQi sola; el botón `#refreshBtn` sin el módulo abierto usa lo guardado y hace solo lo liviano); Cuentas corrientes no
+  baja sola (solo si no hay nada) y `cobRefresh()` no trae pagos si ya hay (`pagosFecha`); tooltips en `#cobRefreshBtn`/`#refreshBtn`;
+  cartel: `SRV_STALE_HOURS_BY = { facturas: 20 }`.
 - v8.8 Detalle de factura: `facDetOpen(f)` (facturas.js, ventana `#facDetModal`) al tocar una fila en Facturas de venta, en Cuentas corrientes
   "Por factura" y en el estado de cuenta. Worker `GET /factura-detalle?id=<id factura>` → `FACTURA_DETALLE` filtrado por `FACT_ID_FACT`
   (SKU = `COFA_CODIGO`, `FADE_CONCEPTO_COMPLETO`, `FADE_CANTIDAD`, `FADE_NRO_SERIE`, `FADE_SUBTOTAL`); se recuerda en `facDetCache`.
@@ -218,7 +230,7 @@ tarea automática (`metadata.robot`) tiene más de `SRV_STALE_HOURS` = 6 h. Cone
 Worker: `GET /cache` → `{ datos: { <name>: {fecha, registros, bytes, por, robot} } }` (KV list, prefijo `cache:`), `GET /cache/<name>`
 → gzip tal cual (octet-stream), `PUT /cache/<name>?registros=&fecha=` (cuerpo gzip, máx. 24 MB, no pisa datos más nuevos). Acepta
 `X-Aruki-Key` = secreto `CACHE_KEY` (≥ 20 caracteres) como sesión "Tarea automática". Tarea de GitHub Actions
-`.github/workflows/actualizar-datos.yml` (v7.8: cron `17 * * * *` cada hora porque GitHub se saltea corridas; el script sale sin hacer nada si la última subida `robot` tiene < 2,75 h, salvo Run workflow a mano = `FORZAR=si`) corre `.github/scripts/actualizar-datos.mjs`
+`.github/workflows/actualizar-datos.yml` (v7.8: cron `17 * * * *` cada hora porque GitHub se saltea corridas; v9.2: el script hace solo lo que toca por horario, ver Facturas de venta v9.2; Run workflow a mano = `FORZAR=si`) corre `.github/scripts/actualizar-datos.mjs`
 (secreto `ARUKI_CACHE_KEY`, igual a `CACHE_KEY`). v7.9: cada pedido del script tiene tiempo máximo (60 s página, 120 s subida, 12 min por dato; las páginas que fallan se reintentan de a una) porque Facturas se colgaba hasta los 30 min; el Worker tiene `scheduled()` → `despertarTarea()` (Cron Trigger de Cloudflare cada 3 h, secreto `GITHUB_TOKEN` con Actions read/write del repo) que hace workflow_dispatch y guarda el resultado en KV `robot-despertador` (sale en `GET /cache` como `despertador`); `staleCheck()` mira cada dato por separado con max(robot, fecha). El script baja las rutas como la página y sube cada una; **nunca imprimir datos en el log**
 (repo público). Último paso: si el último commit tiene ≥ 40 días, escribe `.github/keepalive.txt` y hace commit (GitHub pausa los
 cron tras 60 días sin actividad).

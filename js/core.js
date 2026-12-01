@@ -394,6 +394,8 @@ const cacheClearAll = () => cacheRun("readwrite", st => st.clear());
    Si el conector es viejo (sin /cache), todo sigue funcionando como antes.
    ============================================================ */
 const SRV_STALE_HOURS = 6;
+/* v9.2: Facturas de venta se actualiza a las 7 y a las 13 (de 13 a 7 pasan 18 h): avisa recién a las 20 h */
+const SRV_STALE_HOURS_BY = { facturas: 20 };
 let srvMetaMemo = { at: 0, promise: null };
 async function srvFetch(path, opts = {}){
   const token = getAuthToken();
@@ -435,8 +437,8 @@ async function staleCheck(){
   const NOMBRES = { clientes: "Clientes", articulos: "Artículos", facturas: "Facturas", cobranzas: "Cuentas corrientes" };
   const viejos = Object.entries(meta || {})
     .filter(([n, d]) => NOMBRES[n] && Number(d.robot))
-    .map(([n, d]) => ({ n: NOMBRES[n], t: Math.max(Number(d.robot) || 0, Number(d.fecha) || 0) }))
-    .filter(x => Date.now() - x.t > SRV_STALE_HOURS * 3600000);
+    .map(([n, d]) => ({ n: NOMBRES[n], h: SRV_STALE_HOURS_BY[n] || SRV_STALE_HOURS, t: Math.max(Number(d.robot) || 0, Number(d.fecha) || 0) }))
+    .filter(x => Date.now() - x.t > x.h * 3600000);
   const late = viejos.length > 0;
   const robot = late ? Math.min(...viejos.map(x => x.t)) : 0;
   banner.classList.toggle("hidden", !late);
@@ -648,7 +650,7 @@ function createDataModule(cfg){
     if (!cfg.cache || !m.savedAt) return;
     const when = new Date(m.savedAt).toLocaleString("es-AR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
     m.setState("connected", `${numberFormatter.format(m.rows.length)} registros listos`,
-      `Actualizados el ${when} (${fmtAgo(Date.now() - m.savedAt)}). Se actualizan solos cada ${srvName ? 3 : cfg.cache.maxAgeHours} horas; con el botón de arriba lo hacés ahora.`);
+      `Actualizados el ${when} (${fmtAgo(Date.now() - m.savedAt)}). ${cfg.scheduleText || `Se actualizan solos cada ${srvName ? 3 : cfg.cache.maxAgeHours} horas`}; con el botón de arriba lo hacés ahora.`);
     $("kicker").textContent = "Datos guardados";
     $("refresh").title = `${cfg.syncTitle || "Traer los datos actualizados desde YiQi"} · ${numberFormatter.format(m.rows.length)} registros · Última actualización: ${when} (${fmtAgo(Date.now() - m.savedAt)})${modoTexto(m.modo, m.motivo)}`;
   };
@@ -902,7 +904,7 @@ function createDataModule(cfg){
         document.dispatchEvent(new CustomEvent("aruki:loaded", { detail: { endpoint: cfg.endpoint } }));
         // Primero se fija si el servidor tiene algo más nuevo; solo si no y ya pasaron las horas, baja de YiQi
         const got = await m.syncFromServer();
-        if (!got && !m.loading && !m.refreshing && Date.now() - m.savedAt >= cacheMaxAge) m.load();
+        if (!got && cfg.autoYiqi !== false && !m.loading && !m.refreshing && Date.now() - m.savedAt >= cacheMaxAge) m.load();
         return;
       }
       // Nada en esta computadora: se prueba con lo guardado en el servidor antes de bajar todo de YiQi
@@ -920,7 +922,8 @@ function createDataModule(cfg){
       ticks += 1;
       if (!m.loaded || !m.savedAt || m.loading || m.refreshing || m.syncing || !getAuthToken()) return;
       if (Date.now() - m.savedAt >= cacheMaxAge) {
-        if (!(await m.syncFromServer()) && !m.loading && !m.refreshing && Date.now() - m.savedAt >= cacheMaxAge) m.load();
+        // v9.2: cfg.autoYiqi === false (Facturas) → nunca baja de YiQi por su cuenta: solo la tarea automática o el botón
+        if (!(await m.syncFromServer()) && cfg.autoYiqi !== false && !m.loading && !m.refreshing && Date.now() - m.savedAt >= cacheMaxAge) m.load();
       } else if (srvName && ticks % 10 === 0) {
         await m.syncFromServer();
       } else if ($("banner").dataset.state === "connected") m.showSavedState();
@@ -944,7 +947,17 @@ function createDataModule(cfg){
     searchTimer = setTimeout(() => { m.search = this.value; m.viewPage = 1; m.render(); }, 150);
   });
   // El mismo botón actualiza o, si ya está actualizando, detiene
-  $("refresh").addEventListener("click", () => (m.loading || m.refreshing) ? m.stop() : m.load());
+  $("refresh").addEventListener("click", async () => {
+    if (m.loading || m.refreshing) return m.stop();
+    // v9.2: con actualización liviana (Facturas), si el módulo todavía no se abrió se usan primero los datos guardados
+    // y después se trae solo lo que cambió (nunca la lista completa por tocar el botón)
+    if (cfg.fetchUpdate && cfg.cache && !m.loaded) {
+      await m.ensureLoaded();
+      if (m.loaded && m.rows.length && !m.loading && !m.refreshing) m.refreshInBackground();
+      return;
+    }
+    m.load();
+  });
   $("retry").addEventListener("click", () => m.load());
   $("stop").addEventListener("click", () => m.stop());
   $("first").addEventListener("click", () => { m.viewPage = 1; m.render(); });
