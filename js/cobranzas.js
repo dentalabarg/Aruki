@@ -152,11 +152,14 @@ function cobHaceDias(d){
 const cobDiasBadge = d => `<span class="badge ${d > 90 ? "badge-red" : d > 30 ? "badge-amber" : "badge-green"}">${d} días</span>`;
 const cobAmt = (n, mon) => n ? escapeHtml(cobMoney(n, mon)) : `<span class="cob-muted">—</span>`;
 function cobOtras(o){ return Object.entries(o || {}).map(([m, v]) => `<div class="cob-muted cob-small">+ ${escapeHtml(cobMoney(v, m))}</div>`).join(""); }
+/* v9.3: color de la nota (lo elige el usuario al agregarla). Sin color = gris suave. */
+const COB_NOTA_COLORES = [["", "Sin color"], ["amarillo", "Amarillo"], ["verde", "Verde"], ["azul", "Azul"], ["rojo", "Rojo"], ["violeta", "Violeta"], ["naranja", "Naranja"]];
+const cobNotaClass = n => n ? `nota-c nota-${n.color || "gris"}` : "";
 function cobNotaCell(c){
   if (!c.nota && !c.recordar) return `<span class="cob-muted">—</span>`;
   const hoy = new Date().toISOString().slice(0, 10);
   const due = c.recordar && c.recordar <= hoy;
-  return `${c.recordar ? `<span class="badge ${due ? "badge-red" : "badge-cyan"}" title="Recordatorio">⏰ ${escapeHtml(c.recordar.split("-").reverse().slice(0, 2).join("/"))}</span> ` : ""}${c.nota ? `<span class="cob-muted cob-small" title="${escapeHtml(c.nota.texto)}">${escapeHtml(c.nota.texto.slice(0, 40))}${c.nota.texto.length > 40 ? "…" : ""}</span>` : ""}`;
+  return `${c.recordar ? `<span class="badge ${due ? "badge-red" : "badge-cyan"}" title="Recordatorio">⏰ ${escapeHtml(c.recordar.split("-").reverse().slice(0, 2).join("/"))}</span> ` : ""}${c.nota ? `<span class="cob-small cob-nota-txt" title="${escapeHtml(c.nota.texto)}">${escapeHtml(c.nota.texto.slice(0, 40))}${c.nota.texto.length > 40 ? "…" : ""}</span>` : ""}`;
 }
 const COB_COLS = {
   clientes: [
@@ -169,7 +172,7 @@ const COB_COLS = {
     { k: "favor", t: "Saldo a favor", w: 130, num: true, html: c => c.favor ? `<span class="cob-green">${cobAmt(c.favor)}</span>` : cobAmt(0) },
     { k: "neto", t: "Saldo neto", w: 140, num: true, html: c => `<b>${escapeHtml(cobMoney(c.neto))}</b>` },
     { k: "pago", t: "Último pago", w: 120, sv: c => c.pago ? +c.pago : null, html: c => c.pago ? `${cobDate(c.pago)}<div class="cob-muted cob-small">${cobHaceDias(c.pago)}</div>` : `<span class="cob-muted">—</span>` },
-    { k: "recordar", t: "Seguimiento", w: 200, sv: c => c.recordar || (c.nota ? "~" : null), html: cobNotaCell },
+    { k: "recordar", t: "Seguimiento", w: 200, sv: c => c.recordar || (c.nota ? "~" : null), html: cobNotaCell, tdClass: c => cobNotaClass(c.nota) },
   ],
   facturas: [
     { k: "emision", t: "Emisión", w: 105, sv: f => f.emision ? +f.emision : null, html: f => cobDate(f.emision) },
@@ -352,9 +355,11 @@ function cobRenderDetalle(){
         <div class="cob-table-wrap" id="cobDetTable"></div></div>
       <div class="panel cob-notas"><div class="panel-head"><div class="panel-title">Seguimiento de cobranza</div></div>
         <textarea class="ds-input" id="cobNotaTxt" rows="3" placeholder="Anotá un llamado, una promesa de pago…"></textarea>
+        <div class="cob-nota-row cob-nota-color-row">Color <span class="cob-nota-colores" id="cobNotaColores" role="radiogroup" aria-label="Color de la nota">${COB_NOTA_COLORES.map(([k, t], i) =>
+            `<button type="button" class="cob-nota-sw nota-${k || "gris"} ${i ? "" : "is-on"}" data-color="${k}" title="${t}" aria-label="${t}"></button>`).join("")}</span></div>
         <div class="cob-nota-row"><label>Recordarme el <input class="ds-input" type="date" id="cobNotaFecha"></label>
           <button class="btn btn-secondary" id="cobNotaAdd" type="button">Agregar nota</button></div>
-        <div class="cob-nota-list">${notas.length ? notas.map(n => `<div class="cob-nota ${n.recordar ? "has-rec" : ""}">
+        <div class="cob-nota-list">${notas.length ? notas.map(n => `<div class="cob-nota ${n.recordar ? "has-rec" : ""} ${n.color ? `nota-c nota-${n.color}` : ""}">
             <div class="cob-muted cob-small">${new Date(n.fecha).toLocaleString("es-AR", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false })} · ${escapeHtml(n.autor || "")}
               <button type="button" class="cob-nota-del" data-id="${escapeHtml(n.id)}" title="Borrar nota">✕</button></div>
             ${n.recordar ? `<div class="cob-small"><b>⏰ Recordatorio: ${escapeHtml(n.recordar.split("-").reverse().join("/"))}</b></div>` : ""}
@@ -370,7 +375,12 @@ function cobRenderDetalle(){
   cobEl("cobDetExcel").addEventListener("click", () => cobExcelDetalle(c, cob.detRows).catch(e => alert(e.message)));
   cobEl("cobDetPdf").addEventListener("click", () => cobPdfDetalle(c, cob.detRows).catch(e => alert(e.message)));
   cobEl("cobPie").addEventListener("change", e => { cob.pieId = e.target.value; });
-  cobEl("cobNotaAdd").addEventListener("click", () => cobNotaSave({ accion: "agregar", clienteId: cob.detalle, texto: cobEl("cobNotaTxt").value, recordar: cobEl("cobNotaFecha").value }));
+  cobEl("cobNotaColores").addEventListener("click", e => {
+    const b = e.target.closest(".cob-nota-sw"); if (!b) return;
+    cobEl("cobNotaColores").querySelectorAll(".cob-nota-sw").forEach(x => x.classList.toggle("is-on", x === b));
+  });
+  cobEl("cobNotaAdd").addEventListener("click", () => cobNotaSave({ accion: "agregar", clienteId: cob.detalle, texto: cobEl("cobNotaTxt").value, recordar: cobEl("cobNotaFecha").value,
+    color: cobEl("cobNotaColores").querySelector(".is-on")?.dataset.color || "" }));
   box.querySelectorAll(".cob-nota-del").forEach(b => b.addEventListener("click", () => {
     if (confirm("¿Borrar esta nota?")) cobNotaSave({ accion: "borrar", clienteId: cob.detalle, id: b.dataset.id });
   }));

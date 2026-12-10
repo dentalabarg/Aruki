@@ -1015,3 +1015,22 @@ html:not([data-theme="light"]) #cobKpis .cob-tramo{filter:brightness(1.45) satur
 .cob-table td > div, .cob-table td > b, .cob-table td > span:not(.badge):not(.comp-cell):not(.cob-cli){overflow:hidden; text-overflow:ellipsis;}
 .cob-table td > div{display:block;}
 .cob-table .comp-cell{max-width:100%; overflow:hidden;}
+
+/* v9.3 Color de las notas de seguimiento (columna Seguimiento y notas del estado de cuenta) */
+.nota-gris{--nc:#8a8f98;} .nota-amarillo{--nc:#c99a00;} .nota-verde{--nc:#1f9d55;} .nota-azul{--nc:#1b60ab;}
+.nota-rojo{--nc:#d64545;} .nota-violeta{--nc:#7b4fc9;} .nota-naranja{--nc:#e07b39;}
+html:not([data-theme="light"]) .nota-c{--nct:color-mix(in srgb, var(--nc) 62%, white);}
+.cob-table td.nota-c{background:color-mix(in srgb, var(--nc) 15%, transparent); color:var(--nct, var(--nc)); font-weight:600; box-shadow:inset 3px 0 0 var(--nc);}
+.cob-table td.nota-gris{color:inherit; font-weight:500;}
+.cob-table tbody tr.is-click:hover td.nota-c{background:color-mix(in srgb, var(--nc) 24%, transparent);}
+.cob-nota-txt{color:inherit;}
+.cob-nota.nota-c{background:color-mix(in srgb, var(--nc) 12%, transparent); border-left:3px solid var(--nc); padding:8px 10px; border-radius:8px;}
+.cob-nota.nota-c > div:last-child{color:var(--nct, var(--nc)); font-weight:500;}
+.cob-nota-colores{display:inline-flex; gap:6px; align-items:center; margin-left:auto;}
+.cob-nota-sw{width:20px; height:20px; border-radius:50%; border:none; cursor:pointer; padding:0; background:var(--nc);
+  box-shadow:0 0 0 2px var(--bg-elev), 0 0 0 3px transparent; transition:box-shadow .12s;}
+.cob-nota-sw.nota-gris{background:var(--bg-elev); box-shadow:inset 0 0 0 1.5px var(--muted), 0 0 0 2px var(--bg-elev), 0 0 0 3px transparent;}
+.cob-nota-sw.is-on{box-shadow:0 0 0 2px var(--bg-elev), 0 0 0 4px var(--nc);}
+.cob-nota-sw.nota-gris.is-on{box-shadow:inset 0 0 0 1.5px var(--muted), 0 0 0 2px var(--bg-elev), 0 0 0 4px var(--muted);}
+.cob-nota-color-row{justify-content:flex-start; margin:10px 0 0; gap:10px;}
+.cob-nota-color-row .cob-nota-colores{margin-left:0;}

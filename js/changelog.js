@@ -4,8 +4,17 @@
    Se actualiza en cada cambio pedido: subir LATEST_VERSION y
    agregar un bloque nuevo AL PRINCIPIO del array.
    ============================================================ */
-const LATEST_VERSION = "9.2";
+const LATEST_VERSION = "9.3";
 const CHANGELOG = [
+  {
+    version: "9.3",
+    date: "2026-12-10",
+    title: "Colores en las notas de seguimiento",
+    items: [
+      { type: "nuevo", text: "Cuentas corrientes: al agregar una nota de seguimiento podés elegirle un color. La columna Seguimiento muestra el casillero y el texto de ese color (la nota más reciente de cada cliente)." },
+      { type: "mejora", text: "Los clientes con notas sin color también quedan resaltados en gris en la columna Seguimiento." }
+    ]
+  },
   {
     version: "9.2",
     date: "2026-12-01",

@@ -759,7 +759,9 @@ async function writeNota(request, env, session) {
     const texto = String(body?.texto || "").trim().slice(0, 1500);
     if (!texto) throw new HttpError(400, "La nota está vacía.");
     const recordar = /^\d{4}-\d{2}-\d{2}$/.test(String(body?.recordar || "")) ? body.recordar : "";
-    list.unshift({ id: crypto.randomUUID(), texto, recordar, autor: String(session?.name || "").slice(0, 60), fecha: Date.now() });
+    // v9.3: color elegido para la nota (se ve en la columna Seguimiento)
+    const color = ["amarillo", "verde", "azul", "rojo", "violeta", "naranja"].includes(String(body?.color || "")) ? body.color : "";
+    list.unshift({ id: crypto.randomUUID(), texto, recordar, color, autor: String(session?.name || "").slice(0, 60), fecha: Date.now() });
     current.notas[cliente] = list.slice(0, 100);
   }
   if (!current.notas[cliente].length) delete current.notas[cliente];

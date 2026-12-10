@@ -544,7 +544,7 @@ function gridRender(wrap, key, cols, rows, footHtml, onRow, st, onSort, presorte
     <colgroup>${cols.map(c => `<col style="width:${colW(c)}">`).join("")}</colgroup>
     <thead><tr>${cols.map(c => `<th data-k="${c.k}" class="${c.num ? "num" : ""} ${st.k === c.k ? "is-sorted" : ""}" title="Ordenar">
       <span>${escapeHtml(c.t)}</span>${st.k === c.k ? `<i class="cob-arrow">${st.d > 0 ? "▲" : "▼"}</i>` : ""}<b class="cob-resize" title="Arrastrá para cambiar el ancho · doble clic: anchos originales"></b></th>`).join("")}</tr></thead>
-    <tbody>${sorted.length ? sorted.map((r, i) => `<tr data-i="${i}" class="${onRow ? "is-click" : ""}">${cols.map(c => `<td class="${c.num ? "num" : ""}">${c.html(r)}</td>`).join("")}</tr>`).join("")
+    <tbody>${sorted.length ? sorted.map((r, i) => `<tr data-i="${i}" class="${onRow ? "is-click" : ""}">${cols.map(c => `<td class="${c.num ? "num" : ""} ${c.tdClass ? c.tdClass(r) : ""}">${c.html(r)}</td>`).join("")}</tr>`).join("")
       : `<tr><td colspan="${cols.length}" class="cob-empty">No hay nada con esos filtros.</td></tr>`}</tbody>
     ${footHtml && sorted.length ? `<tfoot><tr>${footHtml}</tr></tfoot>` : ""}
   </table>`;
