@@ -1086,14 +1086,15 @@ function _drFmt(iso){ return iso ? iso.split("-").reverse().join("/") : ""; }
 function dateRange(wrap, opt){
   const calIcon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="16.5" rx="3"/><line x1="3" y1="9.5" x2="21" y2="9.5"/><line x1="8" y1="2.5" x2="8" y2="6.5"/><line x1="16" y1="2.5" x2="16" y2="6.5"/></svg>`;
   wrap.classList.add("drp");
-  wrap.innerHTML = `<button class="ds-input drp-btn" type="button" title="Elegí desde qué día y hasta qué día">${calIcon}<span></span></button>
-    <button type="button" class="drp-x hidden" title="Borrar las fechas" aria-label="Borrar las fechas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+  // v9.4: opt.single = una sola fecha (un mes, un clic elige), mismo diseño
+  wrap.innerHTML = `<button class="ds-input drp-btn" type="button" title="${opt.single ? "Elegí el día" : "Elegí desde qué día y hasta qué día"}">${calIcon}<span></span></button>
+    <button type="button" class="drp-x hidden" title="Borrar la fecha" aria-label="Borrar la fecha"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
     <div class="drp-pop hidden"></div>`;
   const btn = wrap.querySelector(".drp-btn"), x = wrap.querySelector(".drp-x"), pop = wrap.querySelector(".drp-pop");
   const st = { desde: "", hasta: "", anchor: "", hover: "", view: null };
   const today = _drIso(new Date());
   const label = () => {
-    const t = st.desde && st.hasta ? (st.desde === st.hasta ? _drFmt(st.desde) : `${_drFmt(st.desde)} – ${_drFmt(st.hasta)}`)
+    const t = opt.single ? _drFmt(st.desde) : st.desde && st.hasta ? (st.desde === st.hasta ? _drFmt(st.desde) : `${_drFmt(st.desde)} – ${_drFmt(st.hasta)}`)
       : st.desde ? `Desde ${_drFmt(st.desde)}` : "";
     btn.querySelector("span").textContent = t || opt.placeholder;
     btn.classList.toggle("is-set", !!t);
@@ -1127,11 +1128,11 @@ function dateRange(wrap, opt){
     pop.innerHTML = `<div class="drp-head">
         <button type="button" class="drp-nav" data-nav="-12" title="Un año antes">«</button>
         <button type="button" class="drp-nav" data-nav="-1" title="Mes anterior">‹</button>
-        <span class="drp-hint">${st.anchor ? "Ahora elegí la fecha hasta" : "Elegí la fecha desde"}</span>
+        <span class="drp-hint">${opt.single ? "Elegí el día" : st.anchor ? "Ahora elegí la fecha hasta" : "Elegí la fecha desde"}</span>
         <button type="button" class="drp-nav" data-nav="1" title="Mes siguiente">›</button>
         <button type="button" class="drp-nav" data-nav="12" title="Un año después">»</button>
       </div>
-      <div class="drp-months">${month(v.getFullYear(), v.getMonth())}${month(v2.getFullYear(), v2.getMonth())}</div>`;
+      <div class="drp-months">${month(v.getFullYear(), v.getMonth())}${opt.single ? "" : month(v2.getFullYear(), v2.getMonth())}</div>`;
   };
   const apply = () => { label(); opt.onChange && opt.onChange(st.desde, st.hasta); };
   const close = () => {
@@ -1144,7 +1145,7 @@ function dateRange(wrap, opt){
     document.querySelectorAll(".cob-multi-pop, .drp-pop").forEach(p => p.classList.add("hidden"));
     st.anchor = "";
     const base = st.hasta || st.desde ? new Date((st.hasta || st.desde) + "T12:00:00") : new Date();
-    st.view = new Date(base.getFullYear(), base.getMonth() - 1, 1);
+    st.view = new Date(base.getFullYear(), base.getMonth() - (opt.single ? 0 : 1), 1);
     st.anchor = ""; st.hover = "";
     render(); pop.classList.remove("hidden");
   });
@@ -1155,6 +1156,7 @@ function dateRange(wrap, opt){
     const day = e.target.closest("[data-d]");
     if (!day) return;
     const d = day.dataset.d;
+    if (opt.single) { st.desde = st.hasta = d; pop.classList.add("hidden"); apply(); return; }
     if (!st.anchor) { st.anchor = d; st.hover = d; render(); return; }
     st.desde = d < st.anchor ? d : st.anchor; st.hasta = d < st.anchor ? st.anchor : d;
     st.anchor = ""; st.hover = "";
@@ -1171,5 +1173,6 @@ function dateRange(wrap, opt){
   return {
     get desde(){ return st.desde; }, get hasta(){ return st.hasta; },
     clear(){ st.desde = st.hasta = st.anchor = ""; label(); },
+    set(d){ st.desde = st.hasta = /^\d{4}-\d{2}-\d{2}$/.test(String(d || "")) ? d : ""; st.anchor = ""; label(); },
   };
 }

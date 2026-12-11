@@ -1034,3 +1034,13 @@ html:not([data-theme="light"]) .nota-c{--nct:color-mix(in srgb, var(--nc) 62%, w
 .cob-nota-sw.nota-gris.is-on{box-shadow:inset 0 0 0 1.5px var(--muted), 0 0 0 2px var(--bg-elev), 0 0 0 4px var(--muted);}
 .cob-nota-color-row{justify-content:flex-start; margin:10px 0 0; gap:10px;}
 .cob-nota-color-row .cob-nota-colores{margin-left:0;}
+
+/* v9.4 Notas: cuadro más alto, calendario como el de Facturas de venta, lápiz para editar */
+.cob-notas textarea.ds-input{min-height:190px;}
+.cob-nota-rec{display:inline-flex; align-items:center; gap:8px;}
+.cob-nota-rec .drp-btn{min-width:160px;}
+.cob-nota-btns{display:inline-flex; gap:6px; margin-left:auto;}
+.cob-nota-edit{float:right; background:none; border:none; color:var(--muted); cursor:pointer; padding:0 2px; margin-right:6px; line-height:1;}
+.cob-nota-edit svg{width:13px; height:13px; vertical-align:-2px;}
+.cob-nota-edit:hover{color:var(--cyan);}
+.cob-nota.is-editing{box-shadow:inset 0 0 0 2px var(--cyan); border-radius:8px; padding:8px 10px;}

@@ -755,6 +755,18 @@ async function writeNota(request, env, session) {
   const list = Array.isArray(current.notas[cliente]) ? current.notas[cliente] : [];
   if (body.accion === "borrar") {
     current.notas[cliente] = list.filter(n => n.id !== String(body.id || ""));
+  } else if (body.accion === "editar") {
+    // v9.4: editar una nota ya cargada (texto, recordatorio y color); se guarda quién y cuándo
+    const nota = list.find(n => n.id === String(body.id || ""));
+    if (!nota) throw new HttpError(404, "La nota ya no existe (¿la borraron desde otra computadora?).");
+    const texto = String(body?.texto || "").trim().slice(0, 1500);
+    if (!texto) throw new HttpError(400, "La nota está vacía.");
+    nota.texto = texto;
+    nota.recordar = /^\d{4}-\d{2}-\d{2}$/.test(String(body?.recordar || "")) ? body.recordar : "";
+    nota.color = ["amarillo", "verde", "azul", "rojo", "violeta", "naranja"].includes(String(body?.color || "")) ? body.color : "";
+    nota.editado = Date.now();
+    nota.editor = String(session?.name || "").slice(0, 60);
+    current.notas[cliente] = list;
   } else {
     const texto = String(body?.texto || "").trim().slice(0, 1500);
     if (!texto) throw new HttpError(400, "La nota está vacía.");

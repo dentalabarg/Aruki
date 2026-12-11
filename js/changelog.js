@@ -4,8 +4,18 @@
    Se actualiza en cada cambio pedido: subir LATEST_VERSION y
    agregar un bloque nuevo AL PRINCIPIO del array.
    ============================================================ */
-const LATEST_VERSION = "9.3";
+const LATEST_VERSION = "9.4";
 const CHANGELOG = [
+  {
+    version: "9.4",
+    date: "2026-12-11",
+    title: "Editar notas de seguimiento",
+    items: [
+      { type: "nuevo", text: "Cuentas corrientes: cada nota de seguimiento tiene un lápiz al lado de la ✕ para editarla (texto, recordatorio y color). Queda marcada como «editada»." },
+      { type: "mejora", text: "El cuadro para escribir la nota es tres veces más alto." },
+      { type: "mejora", text: "El calendario del recordatorio tiene el mismo diseño que el de Facturas de venta." }
+    ]
+  },
   {
     version: "9.3",
     date: "2026-12-10",

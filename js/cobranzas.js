@@ -354,14 +354,16 @@ function cobRenderDetalle(){
         <label class="cob-pie">Texto al pie del PDF <select class="ds-input" id="cobPie"><option value="">(ninguno)</option>${etqOpts}</select></label></div>
         <div class="cob-table-wrap" id="cobDetTable"></div></div>
       <div class="panel cob-notas"><div class="panel-head"><div class="panel-title">Seguimiento de cobranza</div></div>
-        <textarea class="ds-input" id="cobNotaTxt" rows="3" placeholder="Anotá un llamado, una promesa de pago…"></textarea>
+        <textarea class="ds-input" id="cobNotaTxt" rows="9" placeholder="Anotá un llamado, una promesa de pago…"></textarea>
         <div class="cob-nota-row cob-nota-color-row">Color <span class="cob-nota-colores" id="cobNotaColores" role="radiogroup" aria-label="Color de la nota">${COB_NOTA_COLORES.map(([k, t], i) =>
             `<button type="button" class="cob-nota-sw nota-${k || "gris"} ${i ? "" : "is-on"}" data-color="${k}" title="${t}" aria-label="${t}"></button>`).join("")}</span></div>
-        <div class="cob-nota-row"><label>Recordarme el <input class="ds-input" type="date" id="cobNotaFecha"></label>
-          <button class="btn btn-secondary" id="cobNotaAdd" type="button">Agregar nota</button></div>
-        <div class="cob-nota-list">${notas.length ? notas.map(n => `<div class="cob-nota ${n.recordar ? "has-rec" : ""} ${n.color ? `nota-c nota-${n.color}` : ""}">
-            <div class="cob-muted cob-small">${new Date(n.fecha).toLocaleString("es-AR", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false })} · ${escapeHtml(n.autor || "")}
-              <button type="button" class="cob-nota-del" data-id="${escapeHtml(n.id)}" title="Borrar nota">✕</button></div>
+        <div class="cob-nota-row"><span class="cob-nota-rec">Recordarme el <span id="cobNotaFecha"></span></span>
+          <span class="cob-nota-btns"><button class="btn btn-ghost hidden" id="cobNotaCancel" type="button">Cancelar</button>
+          <button class="btn btn-secondary" id="cobNotaAdd" type="button">Agregar nota</button></span></div>
+        <div class="cob-nota-list">${notas.length ? notas.map(n => `<div class="cob-nota ${n.recordar ? "has-rec" : ""} ${n.color ? `nota-c nota-${n.color}` : ""}" data-nota="${escapeHtml(n.id)}">
+            <div class="cob-muted cob-small">${new Date(n.fecha).toLocaleString("es-AR", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false })} · ${escapeHtml(n.autor || "")}${n.editado ? ` · <span title="Editada el ${new Date(n.editado).toLocaleString("es-AR")}${n.editor ? ` por ${escapeHtml(n.editor)}` : ""}">editada</span>` : ""}
+              <button type="button" class="cob-nota-del" data-id="${escapeHtml(n.id)}" title="Borrar nota">✕</button>
+              <button type="button" class="cob-nota-edit" data-id="${escapeHtml(n.id)}" title="Editar nota"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button></div>
             ${n.recordar ? `<div class="cob-small"><b>⏰ Recordatorio: ${escapeHtml(n.recordar.split("-").reverse().join("/"))}</b></div>` : ""}
             <div>${escapeHtml(n.texto).replace(/\n/g, "<br>")}</div></div>`).join("") : `<div class="cob-muted cob-small">Todavía no hay notas para este cliente.</div>`}</div>
       </div>
@@ -379,8 +381,25 @@ function cobRenderDetalle(){
     const b = e.target.closest(".cob-nota-sw"); if (!b) return;
     cobEl("cobNotaColores").querySelectorAll(".cob-nota-sw").forEach(x => x.classList.toggle("is-on", x === b));
   });
-  cobEl("cobNotaAdd").addEventListener("click", () => cobNotaSave({ accion: "agregar", clienteId: cob.detalle, texto: cobEl("cobNotaTxt").value, recordar: cobEl("cobNotaFecha").value,
-    color: cobEl("cobNotaColores").querySelector(".is-on")?.dataset.color || "" }));
+  /* v9.4: calendario con el diseño del de Facturas de venta; lápiz para editar una nota (se carga en el mismo cuadro) */
+  const fecha = dateRange(cobEl("cobNotaFecha"), { single: true, placeholder: "Sin recordatorio" });
+  let editId = "";
+  const setColor = k => cobEl("cobNotaColores").querySelectorAll(".cob-nota-sw").forEach(x => x.classList.toggle("is-on", x.dataset.color === (k || "")));
+  const modo = id => {
+    editId = id || "";
+    cobEl("cobNotaAdd").textContent = editId ? "Guardar cambios" : "Agregar nota";
+    cobEl("cobNotaCancel").classList.toggle("hidden", !editId);
+    box.querySelectorAll(".cob-nota").forEach(el => el.classList.toggle("is-editing", !!editId && el.dataset.nota === editId));
+  };
+  cobEl("cobNotaCancel").addEventListener("click", () => { cobEl("cobNotaTxt").value = ""; fecha.set(""); setColor(""); modo(""); });
+  cobEl("cobNotaAdd").addEventListener("click", () => cobNotaSave({ accion: editId ? "editar" : "agregar", id: editId || undefined, clienteId: cob.detalle,
+    texto: cobEl("cobNotaTxt").value, recordar: fecha.desde, color: cobEl("cobNotaColores").querySelector(".is-on")?.dataset.color || "" }));
+  box.querySelectorAll(".cob-nota-edit").forEach(b => b.addEventListener("click", () => {
+    const n = notas.find(x => x.id === b.dataset.id); if (!n) return;
+    cobEl("cobNotaTxt").value = n.texto || ""; fecha.set(n.recordar || ""); setColor(n.color || ""); modo(n.id);
+    cobEl("cobNotaTxt").focus();
+    cobEl("cobNotaTxt").scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }));
   box.querySelectorAll(".cob-nota-del").forEach(b => b.addEventListener("click", () => {
     if (confirm("¿Borrar esta nota?")) cobNotaSave({ accion: "borrar", clienteId: cob.detalle, id: b.dataset.id });
   }));
@@ -397,7 +416,7 @@ async function cobNotasLoad(){
   } catch {}
 }
 async function cobNotaSave(body){
-  if (body.accion === "agregar" && !String(body.texto || "").trim()) { alert("Escribí la nota primero."); return; }
+  if (body.accion !== "borrar" && !String(body.texto || "").trim()) { alert("Escribí la nota primero."); return; }
   const btn = cobEl("cobNotaAdd"); if (btn) btn.disabled = true;
   try {
     const r = await srvFetch("/notas", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
