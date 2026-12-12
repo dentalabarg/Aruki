@@ -4,8 +4,16 @@
    Se actualiza en cada cambio pedido: subir LATEST_VERSION y
    agregar un bloque nuevo AL PRINCIPIO del array.
    ============================================================ */
-const LATEST_VERSION = "9.5";
+const LATEST_VERSION = "9.6";
 const CHANGELOG = [
+  {
+    version: "9.6",
+    date: "2026-12-12",
+    title: "Selector A / B con mejor diseño",
+    items: [
+      { type: "mejora", text: "Cuentas corrientes: el selector A / B tiene el mismo alto, ancho y letra que el cartelito de días y queda centrado debajo de él. En la cuenta de cada cliente usa el mismo diseño." }
+    ]
+  },
   {
     version: "9.5",
     date: "2026-12-12",
