@@ -739,7 +739,7 @@ async function getCobranzasParte(env, parte, page) {
 
 /* ---------- Notas de seguimiento de cobranza (v7.5) ----------
    KV "notas-cobranza" = { notas: { <clienteId>: [{ id, texto, recordar, autor, fecha }] }, metodos: { <clienteId>: "B" }, version }
-   v9.5: metodos = cómo se calcula la antigüedad de la deuda de cada cliente (solo se guardan los "B"; sin dato = "A"). */
+   v9.5: metodos = cómo se calcula la antigüedad de la deuda de cada cliente. v9.7: "A" o "B" elegido a mano; sin dato = automático. */
 const NOTAS_KEY = "notas-cobranza";
 async function readNotas(env) {
   requireKv(env);
@@ -755,7 +755,8 @@ async function writeNota(request, env, session) {
   if (!cliente) throw new HttpError(400, "Falta el cliente.");
   const current = await readNotas(env);
   if (body.accion === "metodo") {
-    if (body.metodo === "B") current.metodos[cliente] = "B"; else delete current.metodos[cliente];
+    // v9.7: se guarda lo elegido a mano (A o B); sin dato = lo decide la página (B, o A para instituciones / Patricia Bazan)
+    if (body.metodo === "A" || body.metodo === "B") current.metodos[cliente] = body.metodo; else delete current.metodos[cliente];
     const next = { notas: current.notas, metodos: current.metodos, version: Date.now() };
     await env.ARUKI_KV.put(NOTAS_KEY, JSON.stringify(next));
     return next;

@@ -100,14 +100,29 @@ function cobBuild(raw){
    sin Mercado Libre y de más de $1. El método de cada cliente se guarda en el conector (junto a las notas). */
 const COB_METODO_TXT = { A: "Antigüedad en base a facturas pendientes", B: "Antigüedad en base al saldo total adeudado" };
 const COB_B_ESTADOS = new Set(["cobrada", "entregada", "emitida"]);
-const cobMetodo = id => cob.metodos[String(id)] === "B" ? "B" : "A";
-const cobHayB = () => Object.values(cob.metodos).some(m => m === "B");
+/* v9.7 (pedido del usuario): por defecto B. A para todos los clientes de Patricia Bazan y para los de Eduardo Balassanian
+   cuyo nombre es de una institución (obra social, hospital, mutual, S.A., S.R.L., Prefectura…); sus clientes personas, B.
+   Lo elegido a mano en cada cliente (guardado en el conector) manda. Regla probada con los 104 clientes de Eduardo desde 2025. */
+const COB_INSTITUCION = /\b(asociacion|mutual|salud|centro|hospital|sanatorio|clinica|policlinico|obra social|o\.\s?s|prefectura|gendarmeria|ejercito|armada|policia|fuerza aerea|ministerio|municipalidad|municipio|gobierno|provincia|universidad|facultad|instituto|fundacion|colegio|circulo|cooperativa|federacion|sindicato|direccion|servicios?|contaduria|consejo|secretaria|medicina|medicus|omint|cemic|sociedad|anonima|emprendimientos|condominio|consorcio|odontologia|laboratorio|farmacia|pharma|dentistry|s\.?\s?a\.?(\s?s\.?)?|s\.?\s?r\.?\s?l\.?|srl|sas)\b/;
+function cobMetodoAuto(id){
+  const v = foldText(cob.cliVend && cob.cliVend.get(String(id)) || "");
+  if (v.includes("bazan")) return "A";
+  if (v.includes("balassanian") && COB_INSTITUCION.test(foldText(cob.cliNom && cob.cliNom.get(String(id)) || ""))) return "A";
+  return "B";
+}
+const cobMetodoManual = id => ["A", "B"].includes(cob.metodos[String(id)]) ? cob.metodos[String(id)] : "";
+const cobMetodo = id => cobMetodoManual(id) || cobMetodoAuto(id);
+const cobHayB = () => !!cob.cliVend && [...cob.cliVend.keys()].some(id => cobMetodo(id) === "B");
 function cobMetodoSwitch(id){
   const m = cobMetodo(id), e = escapeHtml(String(id));
   return `<span class="cob-metodo" data-cli="${e}" role="radiogroup" aria-label="Cómo calcular la antigüedad">${["A", "B"].map(k =>
     `<button type="button" data-m="${k}" class="${m === k ? "is-on" : ""}" title="${k}: ${COB_METODO_TXT[k]}" aria-label="${COB_METODO_TXT[k]}">${k}</button>`).join("")}</span>`;
 }
 function cobMetodoAviso(id){
+  const auto = cobMetodoManual(id) ? "" : " · automático";
+  return cobMetodoAviso0(id) + auto;
+}
+function cobMetodoAviso0(id){
   if (cobMetodo(id) === "A") return "en base a facturas pendientes";
   const d = cob.data && cob.data.metodoB && cob.data.metodoB.get(String(id));
   if (d === "sinhist") return "en base al saldo total adeudado (cargando las facturas del cliente…)";
@@ -116,7 +131,6 @@ function cobMetodoAviso(id){
 }
 function cobSetMetodos(m){
   cob.metodos = m && typeof m === "object" ? { ...m } : {};
-  if (cobHayB()) cobHistLoad();
   if (cob.raw) cob.data = cobBuild(cob.raw);
 }
 /* Historial de facturas del cliente (de Facturas de venta: lo que ya está en esta computadora o en el servidor) */
@@ -156,7 +170,16 @@ async function cobHistLoad(){
 /* Reemplaza las facturas en pesos de los clientes con método B por el reparto del saldo total */
 function cobAplicarMetodoB(facturas, raw, mk){
   const estado = new Map();
+  // v9.7: vendedor (el de la factura más nueva) y nombre de cada cliente, para el método automático
+  cob.cliVend = new Map(); cob.cliNom = new Map();
+  const vf = new Map();
+  for (const f of facturas) {
+    const t = f.emision ? +f.emision : 0;
+    if (!vf.has(f.clienteId) || t >= vf.get(f.clienteId)) { vf.set(f.clienteId, t); cob.cliVend.set(f.clienteId, f.vendedor); }
+    if (!cob.cliNom.has(f.clienteId)) cob.cliNom.set(f.clienteId, f.cliente);
+  }
   if (!cobHayB()) return estado;
+  if (!cob.hist) setTimeout(cobHistLoad, 0);
   const noArs = new Set((raw.rows || []).filter(r => String(r.MON1_NOMBRE || "ARS").trim().toUpperCase() !== "ARS").map(r => String(r.id)));
   const porCliente = new Map();
   facturas.forEach((f, i) => { if (cobMetodo(f.clienteId) === "B" && f.moneda === "ARS") (porCliente.get(f.clienteId) || porCliente.set(f.clienteId, []).get(f.clienteId)).push(i); });
@@ -204,8 +227,7 @@ document.addEventListener("click", async e => {
   const id = b.closest(".cob-metodo").dataset.cli, m = b.dataset.m;
   if (cobMetodo(id) === m) return;
   const antes = { ...cob.metodos };
-  const nuevos = { ...cob.metodos };
-  if (m === "B") nuevos[id] = "B"; else delete nuevos[id];
+  const nuevos = { ...cob.metodos, [id]: m };   // v9.7: se guarda lo elegido a mano (A o B)
   cobSetMetodos(nuevos); cobRender();
   try {
     const r = await srvFetch("/notas", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ accion: "metodo", clienteId: id, metodo: m }) });

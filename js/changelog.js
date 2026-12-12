@@ -4,8 +4,18 @@
    Se actualiza en cada cambio pedido: subir LATEST_VERSION y
    agregar un bloque nuevo AL PRINCIPIO del array.
    ============================================================ */
-const LATEST_VERSION = "9.6";
+const LATEST_VERSION = "9.7";
 const CHANGELOG = [
+  {
+    version: "9.7",
+    date: "2026-12-12",
+    title: "Método B por defecto",
+    items: [
+      { type: "mejora", text: "Cuentas corrientes: por defecto todos los clientes usan el método B (saldo total adeudado)." },
+      { type: "mejora", text: "Usan el método A automáticamente: todos los clientes de Patricia Bazan y los de Eduardo Balassanian que son instituciones (obras sociales, hospitales, mutuales, S.A., S.R.L., Prefectura, etc.)." },
+      { type: "mejora", text: "Lo que elijas a mano en un cliente (A o B) queda guardado y manda sobre lo automático. En la cuenta del cliente dice «automático» cuando no se eligió a mano." }
+    ]
+  },
   {
     version: "9.6",
     date: "2026-12-12",

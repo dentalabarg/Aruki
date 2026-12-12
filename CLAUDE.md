@@ -48,9 +48,13 @@ Al entrar se abre Cuentas corrientes (`showModule("cobranzas")` en core.js tras 
   Cobrada/Entregada/Emitida (`COB_B_ESTADOS`; las NC no están en FACTURA), ARS, sin ML, total > 1. Si no alcanzan → queda A
   (`metodoB` Map: ok | sinhist | faltan). Selector `cobMetodoSwitch(id)` debajo del badge de «Más antigua» (td `.cob-td-dias` con
   padding 3 px para no pasar de 45 px) y en el estado de cuenta (`.cob-det-metodo`); clic global en captura (no abre la fila).
-  Guardado: KV `notas-cobranza.metodos` = {clienteId: "B"}; `POST /notas {accion:"metodo", clienteId, metodo}`; GET /notas trae `metodos`.
+  Guardado: KV `notas-cobranza.metodos` = {clienteId: "A"|"B"} (v9.7); `POST /notas {accion:"metodo", clienteId, metodo}`; GET /notas trae `metodos`.
   v9.6: el selector mide lo mismo que el badge de días (grid 20 px de alto, ancho = el del badge, centrado; td padding 1 px) y en el
   estado de cuenta 76 px.
+  v9.7 (pedido del usuario): **por defecto B**. Automático `cobMetodoAuto(id)`: A si el vendedor del cliente (el de su factura más
+  nueva, `cob.cliVend`) es Patricia Bazan, o es Eduardo Balassanian y la razón social (`cob.cliNom`) cumple `COB_INSTITUCION`
+  (obra social, hospital, mutual, S.A., S.R.L., Prefectura…; probada con los 104 clientes de Eduardo desde 2025: 36 instituciones,
+  68 personas); si no, B. Lo elegido a mano (`metodos[id]` = "A" o "B"; el Worker ahora guarda los dos) manda (`cobMetodoManual`).
 - v7.6: tablas con `gridRender()` (core.js, compartida): orden tocando el título y ancho arrastrando (`aruki-<store>` en localStorage).
   v9.0: celdas y títulos en un renglón (nowrap + «…»; `title` con el texto completo al pasar el mouse si quedó cortado). v8.2: sin anchos guardados = porcentajes (tabla 100 %, sin barra horizontal); al arrastrar se fijan TODOS en px y cambia solo esa columna (como Artículos); doble clic en el borde = originales; localStorage `aruki-<store>-v2`. Lista de clientes sin CUIT; `#cobDetalle .page-head` sin wrap (botones siempre a la derecha).
   v8.3/v8.4: `COB_BUCKETS` 0–30 / 31–60 / 61–90 / 91–180 / 181–365 / más de 365 (v8.4: el usuario volvió a 0–30, 31–60…; verde→bordó), importe adentro de cada color (se oculta si no entra); 5 KPIs (Total, 31–60, 61–90, 91–180, más de 180; v8.5: importe con el color de su tramo `.cob-tramo`, Total en negro; v8.6: en `#view-cobranzas` `.card-kicker` 11 px y badges de días 12 px; v8.7: «x» de borrar búsqueda genérica `.search-clear[data-for]` (core.js) en `#cobSearch` y `#searchInput`; sin «Saldo a favor para aplicar»); +30/+90 de las tablas = `dias > 30/90`; chips +30…+365 (`data-min` 31…366); nombre de cliente en `.cob-cli` (flex, centrado, «…»); sin filtro de condición; vendedores múltiples `cob.vend` (Set) con `cobVendRender()` (`#cobVendBtn`/`#cobVendPop`, casillas como Artículos). Menú lateral: `.nav-item.sub` sin sangría y `.nav-kicker ~ .nav-kicker` con línea arriba (v8.4: también con el menú contraído).
