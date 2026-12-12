@@ -738,12 +738,14 @@ async function getCobranzasParte(env, parte, page) {
 }
 
 /* ---------- Notas de seguimiento de cobranza (v7.5) ----------
-   KV "notas-cobranza" = { notas: { <clienteId>: [{ id, texto, recordar, autor, fecha }] }, version } */
+   KV "notas-cobranza" = { notas: { <clienteId>: [{ id, texto, recordar, autor, fecha }] }, metodos: { <clienteId>: "B" }, version }
+   v9.5: metodos = cómo se calcula la antigüedad de la deuda de cada cliente (solo se guardan los "B"; sin dato = "A"). */
 const NOTAS_KEY = "notas-cobranza";
 async function readNotas(env) {
   requireKv(env);
   const stored = await env.ARUKI_KV.get(NOTAS_KEY, "json");
-  return { notas: stored?.notas && typeof stored.notas === "object" ? stored.notas : {}, version: stored?.version || 0 };
+  return { notas: stored?.notas && typeof stored.notas === "object" ? stored.notas : {},
+    metodos: stored?.metodos && typeof stored.metodos === "object" ? stored.metodos : {}, version: stored?.version || 0 };
 }
 async function writeNota(request, env, session) {
   requireKv(env);
@@ -752,6 +754,12 @@ async function writeNota(request, env, session) {
   const cliente = String(body?.clienteId || "").replace(/[^\w-]/g, "").slice(0, 40);
   if (!cliente) throw new HttpError(400, "Falta el cliente.");
   const current = await readNotas(env);
+  if (body.accion === "metodo") {
+    if (body.metodo === "B") current.metodos[cliente] = "B"; else delete current.metodos[cliente];
+    const next = { notas: current.notas, metodos: current.metodos, version: Date.now() };
+    await env.ARUKI_KV.put(NOTAS_KEY, JSON.stringify(next));
+    return next;
+  }
   const list = Array.isArray(current.notas[cliente]) ? current.notas[cliente] : [];
   if (body.accion === "borrar") {
     current.notas[cliente] = list.filter(n => n.id !== String(body.id || ""));
@@ -777,7 +785,7 @@ async function writeNota(request, env, session) {
     current.notas[cliente] = list.slice(0, 100);
   }
   if (!current.notas[cliente].length) delete current.notas[cliente];
-  const next = { notas: current.notas, version: Date.now() };
+  const next = { notas: current.notas, metodos: current.metodos, version: Date.now() };
   await env.ARUKI_KV.put(NOTAS_KEY, JSON.stringify(next));
   return next;
 }

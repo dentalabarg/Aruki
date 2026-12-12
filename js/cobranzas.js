@@ -25,7 +25,8 @@ const cob = {
   raw: null, data: null, savedAt: 0, loading: false, syncing: false, loaded: false, error: "",
   view: "clientes", search: "", vend: new Set(), min: 0, max: Infinity, favor: false,
   sort: { clientes: { k: "pendiente", d: -1 }, facturas: { k: "dias", d: -1 }, vendedores: { k: "pendiente", d: -1 }, detalle: { k: "emision", d: 1 } },
-  detalle: null, notas: {}, notasLoaded: false, pieId: ""
+  detalle: null, notas: {}, notasLoaded: false, pieId: "",
+  metodos: {}, hist: null, histLoading: false
 };
 const cobEl = id => document.getElementById(id);
 /* v7.7: en Cobranzas los importes van siempre con 2 decimales (punto para miles, coma para decimales: 1.234,50) */
@@ -58,7 +59,7 @@ function cobBuild(raw){
   const today = new Date(); today.setHours(12, 0, 0, 0);
   const cli = new Map((clientesStore.list || []).map(c => [String(c.id), c]));
   const facturas = [];
-  for (const r of raw.rows || []) {
+  const mk = r => {
     const emision = cobParseDate(r.FACT_FECHA_EMISION);
     const total = toNumber(r.FACT_TOTAL), pendiente = toNumber(r.FACT_PENDIENTE_CANCELACIO);
     const clienteId = String(r.CLIE_ID_CLIE ?? "");
@@ -77,15 +78,148 @@ function cobBuild(raw){
       total, pendiente, cobrado: Math.max(0, total - pendiente),
       moneda: String(r.MON1_NOMBRE || "ARS").trim().toUpperCase() || "ARS",
     };
-    if (!cobExcluida(f)) facturas.push(f);
-  }
+    return f;
+  };
+  for (const r of raw.rows || []) { const f = mk(r); if (!cobExcluida(f)) facturas.push(f); }
+  const metodoB = cobAplicarMetodoB(facturas, raw, mk);
   const saldos = new Map((raw.saldos || []).map(s => [String(s.id ?? s.ID ?? ""), toNumber(s.CLIE_SALDO_CLIENTE)]));
   const pagos = new Map((raw.pagos || []).map(p => [String(p.CLIE_ID_CLIE ?? ""), cobParseDate(p.FACT_FECHA_DE_ULTIMO_COBR)]));
   const vendedores = [...new Set(facturas.map(f => f.vendedor))].sort((a, b) => a.localeCompare(b, "es"));
   const condiciones = [...new Set(facturas.map(f => f.condicion).filter(Boolean))].sort((a, b) => a.localeCompare(b, "es"));
   facturas.forEach(f => { f.s = foldText(`${f.cliente} ${f.cuit} ${f.cuit.replace(/\D/g, "")} ${f.comp} ${f.vendedor}`); });
-  return { facturas, saldos, pagos, vendedores, condiciones };
+  return { facturas, saldos, pagos, vendedores, condiciones, metodoB };
 }
+
+/* ---------- v9.5 Antigüedad de la deuda: método A o B por cliente ----------
+   A (como siempre): cada factura con el saldo pendiente que dice YiQi (instituciones, que pagan facturas enteras).
+   B (pedido del usuario, clientes que pagan "a cuenta"): se toma la deuda total del cliente (la suma de los pendientes de
+   YiQi, así el total no cambia) y se reparte desde la factura MÁS NUEVA hacia la más vieja, cada una por su total,
+   hasta que se termina; la última puede quedar parcial. Para eso hacen falta TODAS las facturas del cliente (también
+   las cobradas): salen de los datos de Facturas de venta (los guardados; nunca se le piden a YiQi desde acá).
+   Facturas que cuentan: Cobrada / Entregada / Emitida (no Anuladas, Canceladas por NC ni Proyectadas), en pesos,
+   sin Mercado Libre y de más de $1. El método de cada cliente se guarda en el conector (junto a las notas). */
+const COB_METODO_TXT = { A: "Antigüedad en base a facturas pendientes", B: "Antigüedad en base al saldo total adeudado" };
+const COB_B_ESTADOS = new Set(["cobrada", "entregada", "emitida"]);
+const cobMetodo = id => cob.metodos[String(id)] === "B" ? "B" : "A";
+const cobHayB = () => Object.values(cob.metodos).some(m => m === "B");
+function cobMetodoSwitch(id){
+  const m = cobMetodo(id), e = escapeHtml(String(id));
+  return `<span class="cob-metodo" data-cli="${e}" role="radiogroup" aria-label="Cómo calcular la antigüedad">${["A", "B"].map(k =>
+    `<button type="button" data-m="${k}" class="${m === k ? "is-on" : ""}" title="${k}: ${COB_METODO_TXT[k]}" aria-label="${COB_METODO_TXT[k]}">${k}</button>`).join("")}</span>`;
+}
+function cobMetodoAviso(id){
+  if (cobMetodo(id) === "A") return "en base a facturas pendientes";
+  const d = cob.data && cob.data.metodoB && cob.data.metodoB.get(String(id));
+  if (d === "sinhist") return "en base al saldo total adeudado (cargando las facturas del cliente…)";
+  if (d === "faltan") return "B no disponible: no están todas las facturas del cliente, se muestra como A";
+  return "en base al saldo total adeudado";
+}
+function cobSetMetodos(m){
+  cob.metodos = m && typeof m === "object" ? { ...m } : {};
+  if (cobHayB()) cobHistLoad();
+  if (cob.raw) cob.data = cobBuild(cob.raw);
+}
+/* Historial de facturas del cliente (de Facturas de venta: lo que ya está en esta computadora o en el servidor) */
+async function cobHistLoad(){
+  if (cob.histLoading) return;
+  cob.histLoading = true;
+  try {
+    let best = null;
+    const fm = typeof facturasModule !== "undefined" ? facturasModule : null;
+    if (fm && Array.isArray(fm.rows) && fm.rows.length) best = { rows: fm.rows, fecha: Number(fm.savedAt) || 0 };
+    const loc = await cacheGet("facturas").catch(() => null);
+    if (loc && Array.isArray(loc.rows) && (!best || Number(loc.savedAt) > best.fecha)) best = { rows: loc.rows, fecha: Number(loc.savedAt) || 0 };
+    const meta = await srvMeta().catch(() => null);
+    if (meta && meta.facturas && Number(meta.facturas.fecha) > (best ? best.fecha : 0)) {
+      const s = await srvGet("facturas").catch(() => null);
+      if (s && Array.isArray(s.rows)) {
+        best = { rows: s.rows, fecha: Number(s.fecha) || Number(meta.facturas.fecha) };
+        cacheSet("facturas", { rows: s.rows, columns: s.columns || [], total: s.total || s.rows.length, savedAt: best.fecha, modo: s.modo || "", motivo: s.motivo || "" });
+      }
+    }
+    if (!best) return;
+    if (cob.hist && cob.hist.fecha >= best.fecha) return;
+    const byId = new Map(), byName = new Map();
+    for (const r of best.rows) {
+      const cid = r.CLIE_ID_CLIE ?? "";
+      const map = cid !== "" && cid !== null ? byId : byName;
+      const key = cid !== "" && cid !== null ? String(cid) : foldText(String(r.CLIE_RAZON_SOCIAL || "").trim());
+      if (!key) continue;
+      (map.get(key) || map.set(key, []).get(key)).push(r);
+    }
+    cob.hist = { byId, byName, fecha: best.fecha };
+    if (cob.raw) { cob.data = cobBuild(cob.raw); cobRender(); }
+  } catch (e) {
+    if (e instanceof SessionExpired) { clearSession(); showLogin("La sesión venció. Volvé a ingresar."); }
+  } finally { cob.histLoading = false; }
+}
+/* Reemplaza las facturas en pesos de los clientes con método B por el reparto del saldo total */
+function cobAplicarMetodoB(facturas, raw, mk){
+  const estado = new Map();
+  if (!cobHayB()) return estado;
+  const noArs = new Set((raw.rows || []).filter(r => String(r.MON1_NOMBRE || "ARS").trim().toUpperCase() !== "ARS").map(r => String(r.id)));
+  const porCliente = new Map();
+  facturas.forEach((f, i) => { if (cobMetodo(f.clienteId) === "B" && f.moneda === "ARS") (porCliente.get(f.clienteId) || porCliente.set(f.clienteId, []).get(f.clienteId)).push(i); });
+  const quitar = new Set(), nuevas = [];
+  for (const [cid, idxs] of porCliente) {
+    const actuales = idxs.map(i => facturas[i]);
+    if (!cob.hist) { estado.set(cid, "sinhist"); continue; }
+    const deuda = actuales.reduce((s, f) => s + f.pendiente, 0);
+    const nombre = foldText(actuales[0].cliente);
+    const candidatas = new Map();
+    for (const r of [...(cob.hist.byId.get(cid) || []), ...(cob.hist.byName.get(nombre) || [])]) {
+      if (!COB_B_ESTADOS.has(foldText(r.DESC_ESTADO)) || noArs.has(String(r.id))) continue;
+      const f = mk(r);
+      if (f.total <= 1 || /mercado\s*libre/.test(foldText(f.origen))) continue;
+      f.clienteId = cid;
+      candidatas.set(String(f.id), f);
+    }
+    for (const f of actuales) candidatas.set(String(f.id), { ...f });   // las con saldo, con los datos más nuevos
+    const orden = [...candidatas.values()].sort((a, b) => (+(b.emision || 0)) - (+(a.emision || 0)) || (Number(b.id) || 0) - (Number(a.id) || 0));
+    let resto = Math.round(deuda * 100) / 100;
+    const asignadas = [];
+    for (const f of orden) {
+      if (resto < 0.005) break;
+      const a = Math.min(f.total, resto);
+      resto = Math.round((resto - a) * 100) / 100;
+      asignadas.push({ ...f, pendienteYiqi: actuales.find(x => String(x.id) === String(f.id))?.pendiente || 0,
+        pendiente: Math.round(a * 100) / 100, cobrado: Math.round((f.total - a) * 100) / 100, metodoB: true });
+    }
+    if (resto >= 0.5) { estado.set(cid, "faltan"); continue; }   // no alcanzan las facturas conocidas: queda como A
+    idxs.forEach(i => quitar.add(i));
+    nuevas.push(...asignadas);
+    estado.set(cid, "ok");
+  }
+  if (quitar.size) {
+    const quedan = facturas.filter((f, i) => !quitar.has(i));
+    facturas.length = 0; facturas.push(...quedan, ...nuevas);
+  }
+  return estado;
+}
+/* Tocar A / B (en la lista o en el estado de cuenta): se aplica al instante y se guarda en el conector */
+document.addEventListener("click", async e => {
+  const b = e.target.closest(".cob-metodo button");
+  if (!b) return;
+  e.stopPropagation(); e.preventDefault();
+  const id = b.closest(".cob-metodo").dataset.cli, m = b.dataset.m;
+  if (cobMetodo(id) === m) return;
+  const antes = { ...cob.metodos };
+  const nuevos = { ...cob.metodos };
+  if (m === "B") nuevos[id] = "B"; else delete nuevos[id];
+  cobSetMetodos(nuevos); cobRender();
+  try {
+    const r = await srvFetch("/notas", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ accion: "metodo", clienteId: id, metodo: m }) });
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 404 || (r.ok && !j.metodos)) throw new Error("Hay que actualizar el conector de Cloudflare para guardar el método de cada cliente.");
+    if (!r.ok) throw new Error(j.error || `Error HTTP ${r.status}`);
+    cob.notas = j.notas || cob.notas;
+    cobSetMetodos(j.metodos); cobRender();
+  } catch (error) {
+    if (error instanceof SessionExpired) { clearSession(); showLogin("La sesión venció. Volvé a ingresar."); return; }
+    cobSetMetodos(antes); cobRender();
+    alert(`No se pudo guardar el método: ${error.message}`);
+  }
+}, true);
 
 /* Facturas que pasan los filtros de arriba */
 function cobFiltered(){
@@ -166,7 +300,7 @@ const COB_COLS = {
     { k: "cliente", t: "Cliente", w: 300, html: c => `<span class="cob-cli">${yiqiCtaCteLinkHtml(c.id).replace('class="yiqi-link"', 'class="yiqi-link yiqi-first"')}<b title="${escapeHtml(c.cliente)}">${escapeHtml(c.cliente)}</b></span>` },
     { k: "vendedor", t: "Vendedor", w: 150, html: c => escapeHtml(c.vendedor) },
     { k: "facturas", t: "Facturas", w: 90, num: true, html: c => String(c.facturas) },
-    { k: "dias", t: "Más antigua", w: 120, num: true, html: c => cobDiasBadge(c.dias) },
+    { k: "dias", t: "Más antigua", w: 120, num: true, html: c => `<div class="cob-dias-cell">${cobDiasBadge(c.dias)}${cobMetodoSwitch(c.id)}</div>`, tdClass: () => "cob-td-dias" },
     { k: "pendiente", t: "Pendiente", w: 140, num: true, html: c => `<b>${cobAmt(c.pendiente)}</b>${cobOtras(c.otras)}` },
     { k: "mas30", t: "+30 días", w: 130, num: true, html: c => c.mas30 ? `<span class="cob-red">${cobAmt(c.mas30)}</span>` : cobAmt(0) },
     { k: "favor", t: "Saldo a favor", w: 130, num: true, html: c => c.favor ? `<span class="cob-green">${cobAmt(c.favor)}</span>` : cobAmt(0) },
@@ -334,7 +468,9 @@ function cobRenderDetalle(){
     <div class="page-head">
       <div><div class="page-kicker"><a href="#" id="cobBack" class="cob-crumb">Cobranzas › Cuentas corrientes</a></div>
         <h1 class="page-title">${escapeHtml(c.cliente || "(cliente)")}</h1>
-        <div class="cob-sub">${escapeHtml(datos)}</div></div>
+        <div class="cob-sub">${escapeHtml(datos)}</div>
+        <div class="cob-det-metodo">Antigüedad ${cobMetodoSwitch(cob.detalle)}
+          <span>${escapeHtml(cobMetodoAviso(cob.detalle))}</span></div></div>
       <div class="page-head-actions">
         <button class="btn btn-secondary" id="cobBackBtn" type="button">‹ Volver</button>
         <a class="btn btn-secondary" href="${yiqiCtaCteUrl(cob.detalle)}" target="_blank" rel="noopener" title="Abrir el reporte de cuenta corriente de este cliente en YiQi">Cuenta corriente en YiQi ↗</a>
@@ -412,6 +548,7 @@ async function cobNotasLoad(){
     if (!r.ok) return;
     const j = await r.json();
     cob.notas = j.notas || {}; cob.notasLoaded = true;
+    cobSetMetodos(j.metodos);
     cobRender();
   } catch {}
 }

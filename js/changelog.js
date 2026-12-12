@@ -4,8 +4,18 @@
    Se actualiza en cada cambio pedido: subir LATEST_VERSION y
    agregar un bloque nuevo AL PRINCIPIO del array.
    ============================================================ */
-const LATEST_VERSION = "9.4";
+const LATEST_VERSION = "9.5";
 const CHANGELOG = [
+  {
+    version: "9.5",
+    date: "2026-12-12",
+    title: "Antigüedad de la deuda: método A o B por cliente",
+    items: [
+      { type: "nuevo", text: "Cuentas corrientes: debajo de «Más antigua» cada cliente tiene un selector A / B. A = antigüedad en base a facturas pendientes (como hasta ahora). B = antigüedad en base al saldo total adeudado: la deuda total se reparte desde la factura más nueva hacia la más vieja." },
+      { type: "nuevo", text: "El selector también está arriba en la cuenta de cada cliente; las facturas que se muestran, los gráficos, totales por antigüedad, Excel, PDF y WhatsApp usan el método elegido. El total adeudado es el mismo con los dos." },
+      { type: "mejora", text: "El método elegido queda guardado con cada cliente (para todas las computadoras)." }
+    ]
+  },
   {
     version: "9.4",
     date: "2026-12-11",

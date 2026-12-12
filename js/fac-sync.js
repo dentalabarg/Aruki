@@ -22,13 +22,15 @@
   const PEND = "FACT_PENDIENTE_CANCELACIO";
   // Las columnas de siempre (las de la smartie 2355) menos el pendiente
   const CAMPOS = ["CLIE_RAZON_SOCIAL", "PUVE_NOMBRE", "TIFA_NOMBRE", "FACT_NUMERO", "COVE_DESCRIPCION", "FACT_EXTE_NOMBRE",
-    "VEHA_NOMBRE", "FACT_TOTAL", "FACT_FECHA_EMISION", "DESC_ESTADO", "id"];
+    "VEHA_NOMBRE", "FACT_TOTAL", "FACT_FECHA_EMISION", "DESC_ESTADO", "CLIE_ID_CLIE", "id"];
   const num = v => { const n = Number(String(v ?? "").replace(",", ".")); return Number.isFinite(n) ? n : 0; };
   const dia = ms => new Date(ms).toISOString().slice(0, 10);
   const enc = encodeURIComponent;
   const sinPendiente = campos => {
     const list = String(campos || "").split(",").map(x => x.trim()).filter(x => x && x !== PEND);
-    return (list.length ? list : CAMPOS).join(",");
+    const out = list.length ? list : [...CAMPOS];
+    if (!out.includes("CLIE_ID_CLIE")) out.push("CLIE_ID_CLIE");   // v9.5: para Cuentas corrientes, método B
+    return out.join(",");
   };
 
   function aplicarSaldos(rows, saldos) {
