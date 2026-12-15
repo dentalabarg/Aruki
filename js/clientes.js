@@ -5,7 +5,6 @@
    solos cada 4 horas). clientePicker() convierte un campo de texto en
    un buscador de clientes. Vacío = Consumidor Final.
    ============================================================ */
-const CLI_MAX_AGE = 4 * 3600000;
 const CLI_CONSUMIDOR_FINAL_ID = 8192;   // "Consumidor Final" en YiQi
 const clientesStore = {
   list: [], loaded: false, loading: false, savedAt: 0, error: "", listeners: new Set(),
@@ -18,8 +17,8 @@ const clientesStore = {
       this.list = saved.list.filter(c => !cliOculto(c)); this.savedAt = saved.savedAt || 0; this.loaded = true;
       this.modo = saved.modo || ""; this.motivo = saved.motivo || "";
       this.loading = false; this.notify(); this.updateTitle();
-      // v7.3: primero lo guardado en el servidor; solo si no hay nada más nuevo y ya pasaron las horas, YiQi
-      if (!(await this.syncFromServer()) && Date.now() - this.savedAt >= CLI_MAX_AGE) this.refresh();
+      // v9.8: solo lo guardado en el servidor (la tarea automática lo actualiza cada 3 h); a YiQi solo con el botón
+      await this.syncFromServer();
       return;
     }
     this.loading = false;
@@ -42,6 +41,9 @@ const clientesStore = {
       this.list = cliParse(data.rows, data.columns);
       this.modo = data.modo || ""; this.motivo = data.motivo || "";
       this.savedAt = fecha; this.loaded = true; this.error = "";
+      // v9.8: si antes había fallado, el botón vuelve a su color normal al llegar datos buenos
+      const btn = document.getElementById("syncCliBtn");
+      if (btn) btn.classList.remove("is-error");
       cacheSet("clientes", { list: this.list, savedAt: this.savedAt, modo: this.modo, motivo: this.motivo });
       this.notify(); this.updateTitle();
       return true;
@@ -56,7 +58,7 @@ const clientesStore = {
   updateTitle(){
     const btn = document.getElementById("syncCliBtn");
     if (!btn || !this.savedAt) return;
-    btn.title = `Traer los clientes actualizados desde YiQi · ${numberFormatter.format(this.list.length)} clientes · Última actualización: ${new Date(this.savedAt).toLocaleString("es-AR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false })} (${fmtAgo(Date.now() - this.savedAt)})${modoTexto(this.modo, this.motivo)}`;
+    btn.title = `Trae de YiQi los clientes ahora (se actualizan solos cada 3 horas) · ${numberFormatter.format(this.list.length)} clientes · Última actualización: ${new Date(this.savedAt).toLocaleString("es-AR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false })} (${fmtAgo(Date.now() - this.savedAt)})${modoTexto(this.modo, this.motivo)}`;
   },
 
   async refresh(){
@@ -263,13 +265,12 @@ function clientePicker(inputId, onChange){
   return api;
 }
 
-/* v7.3: cada 10 minutos se fija si el servidor tiene clientes nuevos; si pasaron las horas y no, baja de YiQi */
+/* v7.3: cada 10 minutos se fija si el servidor tiene clientes nuevos. v9.8: ya no baja de YiQi por su cuenta */
 setInterval(async () => {
   const s = clientesStore;
   if (!s.loaded || s.loading || s.syncing || !getAuthToken()) return;
-  const got = await s.syncFromServer();
-  if (!got && !s.loading && Date.now() - s.savedAt >= CLI_MAX_AGE) s.refresh();
-  else s.updateTitle();
+  await s.syncFromServer();
+  s.updateTitle();
 }, 10 * 60000);
 
 document.getElementById("syncCliBtn").addEventListener("click", () => {

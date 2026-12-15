@@ -228,6 +228,8 @@ URL: `https://aruki.dentalabarg.workers.dev` (constante `WORKER_BASE` en `js/cor
 - Clientes: entidad `CLIENTE`, smartie **1834** (columnas Nombre, Razón Social, CUIT/Documento, Condición IVA - Descripción, `id`).
   v6.0: `cliOculto(c)` saca de la lista (y del caché) los que dicen discontinuado/descontinuado o tienen ≥3 asteriscos
   en nombre o razón social; Consumidor Final (8192) nunca se oculta.
+  v9.8: `clientesStore` ya no baja de YiQi por su cuenta (sin `CLI_MAX_AGE`): solo servidor (tarea cada 3 h) o el botón `#syncCliBtn`
+  (o si no hay nada guardado en ningún lado); `syncFromServer()` con datos nuevos saca `.is-error` del botón.
 - Las especificaciones de la API (OpenAPI) se descargan de `https://apidoc.yiqi.com.ar/erpdemo.schema-<Módulo>-api.json`
   (desde acá el dominio está bloqueado: pedirle al usuario que las adjunte).
 - Uso responsable: pocas consultas en paralelo (hoy 4), reintentos con espera.

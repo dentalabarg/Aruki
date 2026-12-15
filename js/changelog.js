@@ -4,8 +4,17 @@
    Se actualiza en cada cambio pedido: subir LATEST_VERSION y
    agregar un bloque nuevo AL PRINCIPIO del array.
    ============================================================ */
-const LATEST_VERSION = "9.7";
+const LATEST_VERSION = "9.8";
 const CHANGELOG = [
+  {
+    version: "9.8",
+    date: "2026-12-15",
+    title: "Clientes: sin descargas automáticas desde YiQi",
+    items: [
+      { type: "correccion", text: "El botón «Clientes» ya no queda en rojo después de que llegan datos buenos (el rojo de un intento fallado anterior se quedaba pegado)." },
+      { type: "mejora", text: "La página ya no baja los clientes de YiQi por su cuenta: los toma de lo que actualiza la tarea automática cada 3 horas. A YiQi solo va si tocás el botón (menos carga para YiQi)." }
+    ]
+  },
   {
     version: "9.7",
     date: "2026-12-12",
