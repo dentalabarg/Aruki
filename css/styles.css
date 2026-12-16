@@ -1062,4 +1062,4 @@ html:not([data-theme="light"]) .cob-metodo button.is-on{color:#1b1b1b;}
 .cob-det-metodo > span:last-child{color:var(--muted); font-size:12.5px; overflow:hidden; text-overflow:ellipsis;}
 
 /* v9.9 Saldo acumulado en el estado de cuenta */
-.cob-acum{color:var(--muted); font-weight:600;}
+.cob-acum{font-weight:700;}   /* v10.0: en negrita */

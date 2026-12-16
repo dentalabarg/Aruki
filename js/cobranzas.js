@@ -356,7 +356,7 @@ const COB_COLS = {
     { k: "dias", t: "Días", w: 100, num: true, html: f => cobDiasBadge(f.dias) },
     { k: "total", t: "Total", w: 130, num: true, html: f => cobAmt(f.total, f.moneda) },
     { k: "cobrado", t: "Cobrado", w: 120, num: true, html: f => cobAmt(f.cobrado, f.moneda) },
-    { k: "pendiente", t: "Pendiente", w: 130, num: true, html: f => `<b>${cobAmt(f.pendiente, f.moneda)}</b>` },
+    { k: "pendiente", t: "Pendiente", w: 130, num: true, html: f => cobAmt(f.pendiente, f.moneda) },   // v10.0: sin negrita
     // v9.9: saldo acumulado en orden cronológico (de la factura más vieja a la más nueva); la última = deuda total
     { k: "acum", t: "Saldo acumulado", w: 140, num: true, html: f => `<span class="cob-acum">${cobAmt(f.acum, f.moneda)}</span>` },
   ],
@@ -370,8 +370,11 @@ function cobAcumular(facts){
 }
 const cobSum = (rows, k) => rows.reduce((s, r) => s + (r.moneda && r.moneda !== "ARS" ? 0 : (r[k] || 0)), 0);
 function cobFoot(cols, rows, label){
+  const conAcum = cols.some(c => c.k === "acum");   // v10.0: en el estado de cuenta el total va debajo de «Saldo acumulado»
   return cols.map((c, i) => {
     if (i === 0) return `<td><b>${label}</b></td>`;
+    if (c.k === "acum") return `<td class="num"><b>${escapeHtml(cobMoney(cobSum(rows, "pendiente")))}</b></td>`;
+    if (conAcum && c.k === "pendiente") return "<td></td>";
     if (["pendiente", "mas30", "mas90", "favor", "neto", "total", "cobrado"].includes(c.k)) return `<td class="num"><b>${escapeHtml(cobMoney(cobSum(rows, c.k)))}</b></td>`;
     if (["facturas", "clientes"].includes(c.k)) return `<td class="num"><b>${rows.reduce((s, r) => s + (r[c.k] || 0), 0)}</b></td>`;
     return "<td></td>";
@@ -613,7 +616,8 @@ async function cobExcel(name, title, cols, rows, extraTop = []){
   const XLSX = await cotLoadXlsx();
   const head = cols.map(c => c.t);
   const aoa = [...extraTop, head, ...rows.map(r => cols.map(c => cobCellValue(c, r)))];
-  const totals = cols.map((c, i) => i === 0 ? "Total" : COB_MONEY_KEYS.has(c.k) ? cobSum(rows, c.k) : (c.k === "facturas" || c.k === "clientes") ? rows.reduce((s, r) => s + (r[c.k] || 0), 0) : "");
+  const conAcum = cols.some(c => c.k === "acum");   // v10.0: total debajo de «Saldo acumulado», no de «Pendiente»
+  const totals = cols.map((c, i) => i === 0 ? "Total" : c.k === "acum" ? cobSum(rows, "pendiente") : (conAcum && c.k === "pendiente") ? "" : COB_MONEY_KEYS.has(c.k) ? cobSum(rows, c.k) : (c.k === "facturas" || c.k === "clientes") ? rows.reduce((s, r) => s + (r[c.k] || 0), 0) : "");
   aoa.push(totals);
   const ws = XLSX.utils.aoa_to_sheet(aoa);
   ws["!cols"] = cols.map(c => ({ wch: Math.max(10, Math.round((c.w || 120) / 8)) }));
@@ -689,7 +693,7 @@ async function cobPdfDetalle(c, rows){
   pdf.autoTable({ startY: y + 2, head: [["Emisión", "Comprobante", "Vencimiento", "Días", "Total", "Cobrado", "Pendiente", "Saldo acumulado"]], body, margin: { left: M, right: M },
     styles: { font: "helvetica", fontSize: 8.5, cellPadding: 2, textColor: dark, lineColor: [225, 230, 235], lineWidth: 0.1 },
     headStyles: { fillColor: cyan, textColor: 255, fontStyle: "bold" }, alternateRowStyles: { fillColor: [246, 248, 250] },
-    columnStyles: { 3: R, 4: R, 5: R, 6: { ...R, fontStyle: "bold" }, 7: R },
+    columnStyles: { 3: R, 4: R, 5: R, 6: R, 7: { ...R, fontStyle: "bold" } },
     didParseCell: d => { if (d.section === "head" && d.column.index >= 3) d.cell.styles.halign = "right"; } });
   let yy = pdf.lastAutoTable.finalY + 8;
   if (yy > H - 45) { pdf.addPage(); yy = 20; }

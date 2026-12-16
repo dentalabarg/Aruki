@@ -4,8 +4,16 @@
    Se actualiza en cada cambio pedido: subir LATEST_VERSION y
    agregar un bloque nuevo AL PRINCIPIO del array.
    ============================================================ */
-const LATEST_VERSION = "9.9";
+const LATEST_VERSION = "10.0";
 const CHANGELOG = [
+  {
+    version: "10.0",
+    date: "2026-12-16",
+    title: "Estado de cuenta: el saldo acumulado manda",
+    items: [
+      { type: "mejora", text: "En la cuenta de cada cliente, «Pendiente» ya no va en negrita y «Saldo acumulado» sí. El total de abajo pasó de «Pendiente» a «Saldo acumulado» (también en el Excel y en el PDF)." }
+    ]
+  },
   {
     version: "9.9",
     date: "2026-12-16",
