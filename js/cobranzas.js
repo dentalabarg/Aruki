@@ -357,8 +357,17 @@ const COB_COLS = {
     { k: "total", t: "Total", w: 130, num: true, html: f => cobAmt(f.total, f.moneda) },
     { k: "cobrado", t: "Cobrado", w: 120, num: true, html: f => cobAmt(f.cobrado, f.moneda) },
     { k: "pendiente", t: "Pendiente", w: 130, num: true, html: f => `<b>${cobAmt(f.pendiente, f.moneda)}</b>` },
+    // v9.9: saldo acumulado en orden cronológico (de la factura más vieja a la más nueva); la última = deuda total
+    { k: "acum", t: "Saldo acumulado", w: 140, num: true, html: f => `<span class="cob-acum">${cobAmt(f.acum, f.moneda)}</span>` },
   ],
 };
+/* v9.9: suma los pendientes en orden cronológico (emisión y, el mismo día, número de id), por moneda */
+function cobAcumular(facts){
+  const suma = {};
+  [...facts].sort((a, b) => (+(a.emision || 0)) - (+(b.emision || 0)) || (Number(a.id) || 0) - (Number(b.id) || 0))
+    .forEach(f => { suma[f.moneda] = Math.round(((suma[f.moneda] || 0) + (f.pendiente || 0)) * 100) / 100; f.acum = suma[f.moneda]; });
+  return facts;
+}
 const cobSum = (rows, k) => rows.reduce((s, r) => s + (r.moneda && r.moneda !== "ARS" ? 0 : (r[k] || 0)), 0);
 function cobFoot(cols, rows, label){
   return cols.map((c, i) => {
@@ -527,6 +536,7 @@ function cobRenderDetalle(){
       </div>
     </div>`;
   const cols = COB_COLS.detalle;
+  cobAcumular(facts);
   cob.detRows = cobRenderTable(cobEl("cobDetTable"), "detalle", cols, facts, cobFoot(cols, facts, "Total"), f => facDetOpen(f));   // v8.8: ver artículos
   const back = e => { e?.preventDefault(); cobCloseDetalle(); };
   cobEl("cobBack").addEventListener("click", back);
@@ -609,7 +619,7 @@ async function cobExcel(name, title, cols, rows, extraTop = []){
   ws["!cols"] = cols.map(c => ({ wch: Math.max(10, Math.round((c.w || 120) / 8)) }));
   const start = extraTop.length + 1;
   cols.forEach((c, ci) => {
-    if (!COB_MONEY_KEYS.has(c.k)) return;
+    if (!COB_MONEY_KEYS.has(c.k) && c.k !== "acum") return;   // v9.9: el acumulado con formato $, sin total
     for (let ri = start; ri < aoa.length; ri++) {
       const cell = ws[XLSX.utils.encode_cell({ r: ri, c: ci })];
       if (cell && typeof cell.v === "number") cell.z = '"$" #,##0.00';
@@ -674,12 +684,12 @@ async function cobPdfDetalle(c, rows){
     pdf.setFont("helvetica", "bold"); pdf.setTextColor(...dark); pdf.text(`${k}:`, M, y);
     pdf.setFont("helvetica", "normal"); pdf.text(String(v), M + 34, y); y += 5.5;
   });
-  const body = rows.map(f => [cobDate(f.emision), f.comp, cobDate(f.vence), String(f.dias), cobMoney(f.total, f.moneda), cobMoney(f.cobrado, f.moneda), cobMoney(f.pendiente, f.moneda)]);
+  const body = rows.map(f => [cobDate(f.emision), f.comp, cobDate(f.vence), String(f.dias), cobMoney(f.total, f.moneda), cobMoney(f.cobrado, f.moneda), cobMoney(f.pendiente, f.moneda), cobMoney(f.acum, f.moneda)]);
   const R = { halign: "right" };
-  pdf.autoTable({ startY: y + 2, head: [["Emisión", "Comprobante", "Vencimiento", "Días", "Total", "Cobrado", "Pendiente"]], body, margin: { left: M, right: M },
+  pdf.autoTable({ startY: y + 2, head: [["Emisión", "Comprobante", "Vencimiento", "Días", "Total", "Cobrado", "Pendiente", "Saldo acumulado"]], body, margin: { left: M, right: M },
     styles: { font: "helvetica", fontSize: 8.5, cellPadding: 2, textColor: dark, lineColor: [225, 230, 235], lineWidth: 0.1 },
     headStyles: { fillColor: cyan, textColor: 255, fontStyle: "bold" }, alternateRowStyles: { fillColor: [246, 248, 250] },
-    columnStyles: { 3: R, 4: R, 5: R, 6: { ...R, fontStyle: "bold" } },
+    columnStyles: { 3: R, 4: R, 5: R, 6: { ...R, fontStyle: "bold" }, 7: R },
     didParseCell: d => { if (d.section === "head" && d.column.index >= 3) d.cell.styles.halign = "right"; } });
   let yy = pdf.lastAutoTable.finalY + 8;
   if (yy > H - 45) { pdf.addPage(); yy = 20; }

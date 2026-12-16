@@ -4,8 +4,16 @@
    Se actualiza en cada cambio pedido: subir LATEST_VERSION y
    agregar un bloque nuevo AL PRINCIPIO del array.
    ============================================================ */
-const LATEST_VERSION = "9.8";
+const LATEST_VERSION = "9.9";
 const CHANGELOG = [
+  {
+    version: "9.9",
+    date: "2026-12-16",
+    title: "Saldo acumulado en el estado de cuenta",
+    items: [
+      { type: "nuevo", text: "Cuentas corrientes: en la cuenta de cada cliente hay una columna nueva a la derecha, «Saldo acumulado», que va sumando los pendientes desde la factura más vieja a la más nueva. La última fila es la deuda total. También sale en el Excel y en el PDF." }
+    ]
+  },
   {
     version: "9.8",
     date: "2026-12-15",
