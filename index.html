@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
 
-<link rel="stylesheet" href="css/styles.css?v=10.0">
+<link rel="stylesheet" href="css/styles.css?v=10.1">
 </head>
 <body>
 
@@ -118,6 +118,13 @@
           <path d="M4 3h13l3 3v15H4z"/><line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="12" x2="16" y2="12"/><line x1="8" y1="16" x2="12" y2="16"/>
         </svg>
         <span>Facturas de venta</span>
+      </div>
+      <div class="nav-kicker">Proveedores</div>
+      <div class="nav-item" data-module="condiciones" title="Condición de pago de cada proveedor">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="6" width="18" height="13" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="7" y1="15" x2="11" y2="15"/><path d="M8 6V4h8v2"/>
+        </svg>
+        <span>Condición de pago</span>
       </div>
       <div class="nav-kicker">Presupuesto automático</div>
       <div class="nav-item sub" data-module="cotizaciones" title="Cotizaciones">
@@ -598,6 +605,51 @@
       </section>
 
       <!-- PRESUPUESTOS › RELACIONES -->
+      <!-- v10.1 Proveedores › Condición de pago (js/condiciones.js) -->
+      <section id="view-condiciones" class="hidden">
+        <div class="page-head">
+          <div>
+            <div class="page-kicker">Proveedores</div>
+            <h1 class="page-title">Condición de pago</h1>
+            <div class="cob-sub" id="cppSub">—</div>
+          </div>
+          <div class="page-head-actions">
+            <button class="btn btn-ghost" id="cppCondBtn" type="button" title="Crear, cambiar o borrar las condiciones de pago que se eligen de la lista">Condiciones predefinidas</button>
+            <button class="btn btn-secondary" id="cppExcelBtn" type="button">Exportar Excel</button>
+          </div>
+        </div>
+        <div class="cob-msg hidden" id="cppMsg"></div>
+        <div class="panel cpp-form" id="cppForm">
+          <div class="panel-title" id="cppFormTitle">Agregar condición de pago</div>
+          <div class="cpp-grid">
+            <label class="cpp-field"><span>Proveedor <span class="cob-muted">(de YiQi, cuenta Mercaderías)</span></span>
+              <div class="cpp-pick"><input class="ds-input" id="cppProv" type="text" placeholder="Buscá el proveedor por nombre o CUIT…" autocomplete="off">
+                <div class="rel-results hidden" id="cppProvList"></div></div></label>
+            <label class="cpp-field"><span>Condición de pago</span>
+              <div class="cpp-pick"><input class="ds-input" id="cppCond" type="text" maxlength="500" placeholder="Elegí una predefinida o escribí una nueva…" autocomplete="off">
+                <div class="rel-results hidden" id="cppCondList"></div></div></label>
+            <div class="cpp-actions">
+              <button class="btn btn-ghost hidden" id="cppCancel" type="button">Cancelar</button>
+              <button class="btn btn-new" id="cppSave" type="button">Guardar</button>
+            </div>
+          </div>
+          <label class="cpp-pre-check hidden" id="cppPreWrap"><input type="checkbox" id="cppAddPre"> Agregar esta condición a las predefinidas</label>
+        </div>
+        <div class="panel">
+          <div class="panel-head">
+            <div class="toolbar">
+              <div class="search-wrap">
+                <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <input class="search-input has-clear" id="cppSearch" type="text" placeholder="Buscar proveedor o condición…">
+                <button type="button" class="search-clear hidden" data-for="cppSearch" title="Borrar búsqueda" aria-label="Borrar búsqueda"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+              </div>
+            </div>
+            <span class="cob-muted cob-small" id="cppCount"></span>
+          </div>
+          <div class="cob-table-wrap" id="cppTable"></div>
+        </div>
+      </section>
+
       <section id="view-relaciones" class="hidden">
         <div class="page-head">
           <div>
@@ -730,6 +782,20 @@
 </div>
 
 <!-- MODAL: Etiquetas de observaciones (v5.7) -->
+<div class="modal-backdrop hidden" id="cppModal">
+  <div class="modal">
+    <div class="modal-head">
+      <h3>Condiciones de pago predefinidas</h3>
+      <button class="close-btn" id="cppModalClose" aria-label="Cerrar">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <p class="source-note">Son las que aparecen para elegir al cargar la condición de un proveedor. Para cambiar una, escribí en su cuadro y salí del cuadro. Borrar una no cambia a los proveedores que ya la tienen.</p>
+    <div class="cpp-pre-new"><input class="ds-input" id="cppPreNew" type="text" maxlength="500" placeholder="Nueva condición (ej.: 30 días fecha factura)" autocomplete="off">
+      <button class="btn btn-new" id="cppPreAdd" type="button">Agregar</button></div>
+    <div class="cpp-pre-list" id="cppPreList"></div>
+  </div>
+</div>
 <div class="modal-backdrop hidden" id="etqModal">
   <div class="modal modal-wide">
     <div class="modal-head">
@@ -768,20 +834,21 @@
   </div>
 </div>
 
-<script src="js/changelog.js?v=10.0"></script>
-<script src="js/core.js?v=10.0"></script>
-  <script src="js/fac-sync.js?v=10.0"></script>
-  <script src="js/facturas.js?v=10.0"></script>
-<script src="js/articulos.js?v=10.0"></script>
-<script src="js/relaciones.js?v=10.0"></script>
-<script src="js/clientes.js?v=10.0"></script>
-<script src="js/presupuesto-comun.js?v=10.0"></script>
-<script src="js/observaciones.js?v=10.0"></script>
-<script src="js/cotizaciones.js?v=10.0"></script>
-<script src="js/cot-archivos.js?v=10.0"></script>
-<script src="js/cot-ia.js?v=10.0"></script>
-<script src="js/manual.js?v=10.0"></script>
-<script src="js/cobranzas.js?v=10.0"></script>
-<script src="js/main.js?v=10.0"></script>
+<script src="js/changelog.js?v=10.1"></script>
+<script src="js/core.js?v=10.1"></script>
+  <script src="js/fac-sync.js?v=10.1"></script>
+  <script src="js/facturas.js?v=10.1"></script>
+<script src="js/articulos.js?v=10.1"></script>
+<script src="js/relaciones.js?v=10.1"></script>
+<script src="js/clientes.js?v=10.1"></script>
+<script src="js/presupuesto-comun.js?v=10.1"></script>
+<script src="js/observaciones.js?v=10.1"></script>
+<script src="js/cotizaciones.js?v=10.1"></script>
+<script src="js/cot-archivos.js?v=10.1"></script>
+<script src="js/cot-ia.js?v=10.1"></script>
+<script src="js/manual.js?v=10.1"></script>
+<script src="js/cobranzas.js?v=10.1"></script>
+<script src="js/condiciones.js?v=10.1"></script>
+<script src="js/main.js?v=10.1"></script>
 </body>
 </html>

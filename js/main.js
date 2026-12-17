@@ -1,7 +1,7 @@
 /* ============================================================
    NAVEGACIÓN ENTRE MÓDULOS
    ============================================================ */
-const MODULES = ["facturas", "articulos", "cotizaciones", "relaciones", "manual", "cobranzas"];
+const MODULES = ["facturas", "articulos", "cotizaciones", "relaciones", "manual", "cobranzas", "condiciones"];
 
 function showModule(name){
   if (!MODULES.includes(name)) return;
@@ -23,6 +23,7 @@ function showModule(name){
   if (name === "cotizaciones") cotizacionesModule.ensureLoaded();
   if (name === "manual") manualModule.ensureLoaded();
   if (name === "cobranzas") cobranzasModule.ensureLoaded();
+  if (name === "condiciones") condicionesModule.ensureLoaded();
 }
 
 document.querySelectorAll(".sidebar .nav-item[data-module]").forEach(item => {

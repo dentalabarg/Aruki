@@ -11,8 +11,9 @@ Publicada con GitHub Pages: https://dentalabarg.github.io/Aruki/
 - Valora gastar pocos tokens: leer solo los archivos necesarios, editar con cambios puntuales,
   no reescribir archivos enteros.
 
-## Menú (v8.9)
+## Menú (v8.9, v10.1)
 Cobranzas (Cuentas corrientes = módulo `cobranzas`; Facturas de venta = módulo `facturas`, el viejo "Control Facturas") →
+Proveedores (Condición de pago = módulo `condiciones`, v10.1) →
 Presupuesto automático (Cotizaciones, Relaciones) → Presupuesto manual (Armar presupuesto, módulo `manual`) → Consultas (Artículos).
 Al entrar se abre Cuentas corrientes (`showModule("cobranzas")` en core.js tras login/sesión; `#view-cobranzas` visible de entrada).
 
@@ -66,6 +67,17 @@ Al entrar se abre Cuentas corrientes (`showModule("cobranzas")` en core.js tras 
   (formato confirmado por el usuario). v8.0: reporte de cuenta corriente `yiqiCtaCteUrl(clienteId)` → `https://me.yiqi.com.ar/report/view?schemaId=328&reportId=68&instanceId=<id cliente>` (dado por el usuario): ícono `yiqiCtaCteLinkHtml(id)` ANTES del nombre (v8.1, `.yiqi-first`) en la vista por cliente y botón «Cuenta corriente en YiQi» en el estado de cuenta; `cob.scrollY` guarda la posición al abrir el detalle y se restaura al volver; «Último pago» en días (`cobHaceDias`). v7.7: en TODO Cobranzas los importes con 2 decimales siempre (`cobMoney`, `COB_NUM` es-AR,
   1.234,50; facturas.js también usa `cobMoney`). Export comunes: `cobExcel(name, title, cols, rows, extraTop)` y `cobPdfTable({title, subtitle, cols, rows, file})`.
 
+## Proveedores › Condición de pago (v10.1, `js/condiciones.js`, estado `cpp`, `condicionesModule`)
+- Pedido del usuario: cómo se le paga a cada proveedor. Proveedor = de YiQi con cuenta de gastos MERCADERIAS: Worker `GET /proveedores`
+  → CLIENTE con `CUCO_ID_CUGA = 83` (variable `PROVEEDORES_CUENTA_GASTOS`) y `CLIE_ACTIVO_P = "S"` (si YiQi lo rechaza, sin ese filtro),
+  `{data:[{id, razon, nombre, cuit}]}` (~159 activos, 11 inactivos fuera); se recuerda 12 h en IndexedDB `proveedores-mercaderias`.
+- KV `condiciones-pago` = `{ asignaciones:[{id, proveedorId, proveedor, cuit, condicion, actualizado, por}], condiciones:[{id, texto}], version }`;
+  `GET/PUT /condiciones-pago` (lista completa + `baseVersion`, 409 si cambió; un proveedor = una condición, el Worker descarta repetidos;
+  `por` vacío → lo pone el Worker con la sesión). Formulario `#cppForm`: `#cppProv` (lista `#cppProvList`; si el proveedor ya tiene
+  condición pasa a editarla) + `#cppCond` (lista de predefinidas `#cppCondList`, o texto libre; casilla `#cppAddPre` si no es predefinida).
+  Tabla con `gridRender` (`cpp-colw`, lápiz `data-edit`, ✕ `data-del`, clic en la fila = editar), buscador `#cppSearch`, Excel con
+  `cobExcel`. Ventana `#cppModal` («Condiciones predefinidas»): agregar, editar (al salir del cuadro) y borrar.
+
 ## Cobranzas › Facturas de venta (v7.6, `js/facturas.js`, el viejo "Control Facturas")
 - Sigue con `createDataModule` (smartie 2355, todas las fechas desde v7.9, caché local + servidor). Filas normalizadas con `facNorm()` en un
   `WeakMap` (no se guardan en el caché). `cfg.sortFiltered` (nuevo hook de `m.filtered()`) ordena lo filtrado con `fac.sort`.
@@ -118,12 +130,13 @@ js/observaciones.js Observaciones + Etiquetas (v5.7): `etq` (GET/PUT /etiquetas,
                     si el conector da 404), ventana `#etqModal`, `obsWidget(cfg)` y `obsEmpty()` para cada módulo
 js/manual.js        Presupuesto manual (estado `man`, borrador localStorage `aruki-manual`)
 js/cobranzas.js     Cobranzas › Cuentas corrientes (v7.5, estado `cob`, `cobranzasModule`)
+js/condiciones.js   Proveedores › Condición de pago (v10.1, estado `cpp`, `condicionesModule`)
 js/main.js          Navegación entre módulos (MODULES) + inicio
 worker/aruki-worker.js  Copia del conector de Cloudflare (ver abajo)
 ```
 Los scripts son clásicos (no módulos ES) y comparten el ámbito global; el orden de carga en
 `index.html` importa: changelog → core → facturas → articulos → relaciones → clientes → presupuesto-comun → observaciones →
-cotizaciones → cot-archivos → cot-ia → manual → cobranzas → main.
+cotizaciones → cot-archivos → cot-ia → manual → cobranzas → condiciones → main.
 
 ## Reglas de cada cambio (obligatorias)
 1. Subir `LATEST_VERSION` en `js/changelog.js` (1.5 → 1.6 …; después de X.9 sigue la (X+1).0, ej. 3.9 → 4.0).

@@ -1063,3 +1063,24 @@ html:not([data-theme="light"]) .cob-metodo button.is-on{color:#1b1b1b;}
 
 /* v9.9 Saldo acumulado en el estado de cuenta */
 .cob-acum{font-weight:700;}   /* v10.0: en negrita */
+
+/* v10.1 Proveedores › Condición de pago */
+.cpp-grid{display:grid; grid-template-columns:minmax(260px,1fr) minmax(260px,1.3fr) auto; gap:14px; align-items:end; margin-top:12px;}
+.cpp-field{display:flex; flex-direction:column; gap:6px; font-size:13px; color:var(--muted);}
+.cpp-field > span{font-weight:600;}
+.cpp-pick{position:relative;}
+.cpp-pick .ds-input{width:100%;}
+.cpp-actions{display:flex; gap:8px;}
+.cpp-pre-check{display:flex; align-items:center; gap:8px; margin-top:12px; font-size:13px; color:var(--muted);}
+.cpp-row-btns{display:inline-flex; gap:6px; justify-content:flex-end; width:100%;}
+.cpp-row-btns button{float:none; margin:0;}
+.cpp-row-btns svg{width:14px; height:14px;}
+#cppTable tr.is-editing td{background:var(--cyan-soft);}
+.cpp-pre-new{display:flex; gap:8px; margin:12px 0;}
+.cpp-pre-new .ds-input{flex:1;}
+.cpp-pre-list{display:flex; flex-direction:column; gap:8px; max-height:50vh; overflow:auto;}
+.cpp-pre-row{display:flex; align-items:center; gap:10px;}
+.cpp-pre-row .ds-input{flex:1;}
+.cpp-pre-row .cob-nota-del{float:none;}
+@media (max-width: 900px){ .cpp-grid{grid-template-columns:1fr;} }
+.cpp-pre-row > .cob-small{width:58px; text-align:right; flex-shrink:0;}

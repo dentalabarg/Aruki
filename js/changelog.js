@@ -4,8 +4,18 @@
    Se actualiza en cada cambio pedido: subir LATEST_VERSION y
    agregar un bloque nuevo AL PRINCIPIO del array.
    ============================================================ */
-const LATEST_VERSION = "10.0";
+const LATEST_VERSION = "10.1";
 const CHANGELOG = [
+  {
+    version: "10.1",
+    date: "2026-12-17",
+    title: "Nuevo: Proveedores › Condición de pago",
+    items: [
+      { type: "nuevo", text: "Módulo nuevo en el menú: Proveedores › Condición de pago. Elegís un proveedor de YiQi (los de cuenta de gastos Mercaderías) y escribís o elegís cómo se le paga." },
+      { type: "nuevo", text: "Condiciones predefinidas: las armás vos con el botón «Condiciones predefinidas» y aparecen para elegir. Si escribís una nueva, podés agregarla a las predefinidas con la casilla." },
+      { type: "nuevo", text: "Lista con buscador, lápiz para editar, ✕ para borrar y Exportar Excel. Queda guardado en el conector (igual en todas las computadoras)." }
+    ]
+  },
   {
     version: "10.0",
     date: "2026-12-16",

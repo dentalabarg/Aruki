@@ -160,6 +160,7 @@ document.getElementById("logoutBtn").addEventListener("click", function(){
   cotizacionesModule.reset();
   manualModule.reset();
   if (typeof cobranzasModule !== "undefined") cobranzasModule.reset();
+  if (typeof condicionesModule !== "undefined") condicionesModule.reset();
   clientesStore.reset();
   showModule("cobranzas");   // v8.9: Cobranzas es el primer módulo
 });

@@ -141,6 +141,17 @@ export default {
         return json(await writeNota(request, env, session), corsHeaders);
       }
 
+      // v10.1: Proveedores › Condición de pago
+      if (url.pathname === "/proveedores" && request.method === "GET") {
+        return json(await getProveedores(env), corsHeaders);
+      }
+      if (url.pathname === "/condiciones-pago" && request.method === "GET") {
+        return json(await readCondPago(env), corsHeaders);
+      }
+      if (url.pathname === "/condiciones-pago" && request.method === "PUT") {
+        return json(await writeCondPago(request, env, session), corsHeaders);
+      }
+
       if (url.pathname === "/etiquetas" && request.method === "GET") {
         return json(await readEtiquetas(env), corsHeaders);
       }
@@ -171,7 +182,7 @@ export default {
 
       throw new HttpError(
         404,
-        "Ruta no encontrada. Usá /auth/login, /auth/session, /login-info, /facturas, /articulos, /clientes, /pedido, /relaciones, /etiquetas, /cache, /cobranzas, /notas, /ia/elegir o /ia/leer."
+        "Ruta no encontrada. Usá /auth/login, /auth/session, /login-info, /facturas, /articulos, /clientes, /pedido, /relaciones, /etiquetas, /proveedores, /condiciones-pago, /cache, /cobranzas, /notas, /ia/elegir o /ia/leer."
       );
     } catch (error) {
       const status = error instanceof HttpError ? error.status : 500;
@@ -818,6 +829,64 @@ async function writeEtiquetas(request, env, session) {
   })).filter(e => e.titulo);
   const next = { etiquetas, version: Date.now(), updatedBy: session?.name || null };
   await env.ARUKI_KV.put(ETIQUETAS_KEY, JSON.stringify(next));
+  return next;
+}
+
+/* ---------- v10.1 Proveedores › Condición de pago ----------
+   GET /proveedores: proveedores activos de YiQi con cuenta de gastos "MERCADERIAS" (CLIENTE.CUCO_ID_CUGA = 83; la variable
+   PROVEEDORES_CUENTA_GASTOS la cambia). Son ~160: una sola consulta liviana.
+   KV "condiciones-pago" = { asignaciones: [{ id, proveedorId, proveedor, cuit, condicion, actualizado, por }],
+   condiciones: [{ id, texto }] (las predefinidas), version }. GET/PUT con baseVersion (409 si cambió desde otra computadora). */
+const CONDPAGO_KEY = "condiciones-pago";
+async function getProveedores(env) {
+  const f = (columnName, operator, value) => ({ columnName, operator, value });
+  const cuenta = Number(env.PROVEEDORES_CUENTA_GASTOS) || 83;
+  const cols = [{ field: "id" }, { field: "CLIE_RAZON_SOCIAL", sortDirection: "ASC", sortOrder: 1 }, { field: "CLIE_NOMBRE" }, { field: "CLIE_CUIT" }];
+  const data = [];
+  for (let page = 1; page <= 5; page++) {
+    const r = await cobQuery(env, "CLIENTE", page, cols, [[f("CUCO_ID_CUGA", "=", cuenta), f("CLIE_ACTIVO_P", "=", "S")], [f("CUCO_ID_CUGA", "=", cuenta)]]);
+    if (!r?.ok) throw new HttpError(502, `YiQi no devolvió los proveedores (${r?.status || "?"}): ${shortErr(r || {})}`);
+    const rows = Array.isArray(r.payload.data) ? r.payload.data : [];
+    data.push(...rows);
+    if (rows.length < FAST_PAGE_SIZE) break;
+  }
+  return { data: data.map(p => ({ id: p.id, razon: String(p.CLIE_RAZON_SOCIAL || "").trim(), nombre: String(p.CLIE_NOMBRE || "").trim(),
+    cuit: String(p.CLIE_CUIT || "").trim() })), total: data.length, cuenta };
+}
+async function readCondPago(env) {
+  requireKv(env);
+  const stored = await env.ARUKI_KV.get(CONDPAGO_KEY, "json");
+  return {
+    asignaciones: Array.isArray(stored?.asignaciones) ? stored.asignaciones : [],
+    condiciones: Array.isArray(stored?.condiciones) ? stored.condiciones : [],
+    version: stored?.version || 0,
+  };
+}
+async function writeCondPago(request, env, session) {
+  requireKv(env);
+  let body;
+  try { body = await request.json(); } catch { throw new HttpError(400, "Los datos enviados no tienen un formato válido."); }
+  if (!Array.isArray(body?.asignaciones) || !Array.isArray(body?.condiciones)) throw new HttpError(400, "Faltan las condiciones de pago.");
+  const current = await readCondPago(env);
+  if (Number(body.baseVersion) !== Number(current.version)) {
+    throw new HttpError(409, "Las condiciones de pago cambiaron desde otra computadora. Se recargaron: revisá y volvé a guardar.");
+  }
+  const vistos = new Set();
+  const asignaciones = body.asignaciones.slice(0, 2000).map(a => ({
+    id: String(a?.id || crypto.randomUUID()).slice(0, 64),
+    proveedorId: String(a?.proveedorId ?? "").slice(0, 32),
+    proveedor: String(a?.proveedor || "").trim().slice(0, 200),
+    cuit: String(a?.cuit || "").trim().slice(0, 30),
+    condicion: String(a?.condicion || "").trim().slice(0, 500),
+    actualizado: Number(a?.actualizado) || Date.now(),
+    por: String(a?.por || session?.name || "").slice(0, 60),
+  })).filter(a => a.proveedorId && a.condicion && !vistos.has(a.proveedorId) && vistos.add(a.proveedorId));
+  const condiciones = body.condiciones.slice(0, 200).map(c => ({
+    id: String(c?.id || crypto.randomUUID()).slice(0, 64),
+    texto: String(c?.texto || "").trim().slice(0, 500),
+  })).filter(c => c.texto);
+  const next = { asignaciones, condiciones, version: Date.now(), updatedBy: session?.name || null };
+  await env.ARUKI_KV.put(CONDPAGO_KEY, JSON.stringify(next));
   return next;
 }
 
