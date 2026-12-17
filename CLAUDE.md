@@ -79,6 +79,10 @@ Al entrar se abre Cuentas corrientes (`showModule("cobranzas")` en core.js tras 
   `cobExcel`. Ventana `#cppModal` («Condiciones predefinidas»): agregar, editar (al salir del cuadro) y borrar.
   v10.3: botón azul `#cppCondBtn` «Nueva condición» (abre `#cppModal`), «Exportar PDF» `#cppPdfBtn` con `cobPdfTable({…, sinTotal, negrita})`
   (opciones nuevas del helper), condición en negrita en la tabla.
+- **PDF (v10.4, regla del usuario): TODOS en A4 vertical y todo dentro del ancho de la hoja.** `cobPdfFit(pdf, cols, head, body, foot,
+  avail, pad, bold, {sizes, flexMin})` (cobranzas.js) elige la letra y, si no entra, fija importes/fechas/cortas y reparte el resto
+  entre las de texto (sin cortar palabras; `flex` = siempre pueden bajar de renglón). Lo usan `cobPdfTable`, `cobPdfDetalle` y `presPdf`.
+  Datos de cabecera (Cliente…) con `splitTextToSize`. Al agregar un PDF nuevo: vertical + `cobPdfFit`, y probarlo con nombres largos.
 
 ## Cobranzas › Facturas de venta (v7.6, `js/facturas.js`, el viejo "Control Facturas")
 - Sigue con `createDataModule` (smartie 2355, todas las fechas desde v7.9, caché local + servidor). Filas normalizadas con `facNorm()` en un

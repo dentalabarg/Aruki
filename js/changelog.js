@@ -4,8 +4,18 @@
    Se actualiza en cada cambio pedido: subir LATEST_VERSION y
    agregar un bloque nuevo AL PRINCIPIO del array.
    ============================================================ */
-const LATEST_VERSION = "10.3";
+const LATEST_VERSION = "10.4";
 const CHANGELOG = [
+  {
+    version: "10.4",
+    date: "2026-12-17",
+    title: "Todos los PDF en A4 vertical",
+    items: [
+      { type: "mejora", text: "Los PDF de Cuentas corrientes, Facturas de venta y Condición de pago salen en A4 vertical (antes apaisados)." },
+      { type: "mejora", text: "Todos los PDF (incluidos el estado de cuenta y el presupuesto) ajustan la letra y el ancho de las columnas para que todo entre en la hoja: los importes, fechas y SKU no se parten y los nombres largos bajan de renglón." },
+      { type: "correccion", text: "Un nombre de cliente muy largo ya no se sale de la hoja en el estado de cuenta ni en el presupuesto." }
+    ]
+  },
   {
     version: "10.3",
     date: "2026-12-17",

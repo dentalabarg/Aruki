@@ -649,24 +649,59 @@ function cobPdfList(){
     file: `Cuentas corrientes - ${new Date().toISOString().slice(0, 10)}.pdf`
   });
 }
-/* PDF apaisado de una tabla (lo usan Cuentas corrientes y Facturas de venta) */
+/* PDF de una tabla (lo usan Cuentas corrientes, Facturas de venta y Condición de pago).
+   v10.4 (pedido del usuario): SIEMPRE A4 vertical y todo dentro del ancho → `cobPdfFit()` elige la letra (8 → 6,5) para que
+   entre sin cortar; si aun así no entra, las columnas cortas (importes, fechas, días) no se parten y los textos largos bajan de renglón. */
+function cobPdfFit(pdf, cols, head, body, foot, avail, pad, bold, { sizes = [8, 7.5, 7, 6.5], flexMin = 45 } = {}){
+  // cols: [{k, num, flex}] — flex = columna de texto largo que siempre puede bajar de renglón (ej. Artículo del presupuesto)
+  pdf.setFont("helvetica", "normal");
+  const medir = (fs, partir) => cols.map((c, i) => {
+    let w = 0; pdf.setFontSize(fs);
+    const meas = (v, b) => { pdf.setFont("helvetica", b ? "bold" : "normal"); String(v ?? "").split(partir).forEach(l => { w = Math.max(w, pdf.getTextWidth(l)); }); };
+    meas(head[i], true); body.forEach(r => meas(r[i], bold.has(c.k))); (foot || []).forEach(r => meas(r[i], true));
+    return w + 2 * pad + 0.6;
+  });
+  let fs, nat, minW;
+  for (fs of sizes) {
+    nat = medir(fs, "\n"); minW = medir(fs, /\s+/);
+    const hace = nat.reduce((a, w, i) => a + (cols[i].flex ? Math.max(minW[i], Math.min(w, flexMin)) : w), 0);
+    if (hace <= avail) break;
+  }
+  const styles = {};
+  if (nat.reduce((a, b) => a + b, 0) > avail) {
+    // no entra: importes, fechas y columnas cortas quedan fijas; las de texto bajan de renglón sin cortar palabras
+    // (mínimo = su palabra más larga) y el espacio libre se reparte llenando primero las angostas, así lo que queda va a
+    // la más larga (el nombre del cliente, proveedor o artículo)
+    const fijo = nat.map((w, i) => !cols[i].flex && (cols[i].num || w <= 18));
+    const libre = avail - nat.reduce((a, w, i) => a + (fijo[i] ? w : 0), 0);
+    const ancho = t => nat.map((w, i) => fijo[i] ? w : Math.min(w, Math.max(Math.min(minW[i], w), t)));
+    let lo = 0, hi = avail;
+    for (let k = 0; k < 40; k++) { const t = (lo + hi) / 2; const sum = ancho(t).reduce((a, w, i) => a + (fijo[i] ? 0 : w), 0); if (sum > libre) hi = t; else lo = t; }
+    ancho(lo).forEach((w, i) => { styles[i] = { cellWidth: w }; });
+  }
+  return { fs, styles };
+}
 async function cobPdfTable({ title, subtitle, cols, rows, file, sinTotal = false, negrita = [] }){
   const JsPDF = await presLoadPdf(); const logo = await presLoadLogo();
-  const pdf = new JsPDF({ unit: "mm", format: "a4", orientation: "landscape" });
+  const pdf = new JsPDF({ unit: "mm", format: "a4", orientation: "portrait" });
   const W = pdf.internal.pageSize.getWidth(), M = 12, cyan = [27, 96, 171], gray = [100, 110, 120];
   if (logo) pdf.addImage(logo, "PNG", M, 9, 11 * PRES_LOGO.ratio, 11, "dentalab-logo", "FAST");
   pdf.setFont("helvetica", "bold"); pdf.setFontSize(15); pdf.setTextColor(...cyan);
   pdf.text(title, W - M, 15, { align: "right" });
   pdf.setFont("helvetica", "normal"); pdf.setFontSize(9); pdf.setTextColor(...gray);
-  pdf.text(subtitle, W - M, 20.5, { align: "right" });
+  const subLs = pdf.splitTextToSize(subtitle || "", W - 2 * M - 46);   // no pisar el logo
+  subLs.forEach((l, i) => pdf.text(l, W - M, 20.5 + i * 4, { align: "right" }));
+  const startY = 26 + Math.max(subLs.length - 1, 0) * 4;
   const txt = (c, r) => { const v = cobCellValue(c, r); return COB_MONEY_KEYS.has(c.k) ? (v ? cobMoney(v, r.moneda) : "—") : c.k === "dias" ? `${v} d` : String(v); };
   const body = rows.map(r => cols.map(c => txt(c, r)));
   const foot = [cols.map((c, i) => i === 0 ? "Total" : COB_MONEY_KEYS.has(c.k) ? cobMoney(cobSum(rows, c.k)) : (c.k === "facturas" || c.k === "clientes") ? String(rows.reduce((s, r) => s + (r[c.k] || 0), 0)) : "")];
   const right = {}; cols.forEach((c, i) => { if (c.num) right[i] = { halign: "right" }; });
   // v10.3: sinTotal = sin la fila de totales; negrita = columnas (k) en negrita
   const bold = new Set(negrita); cols.forEach((c, i) => { if (bold.has(c.k)) right[i] = { ...(right[i] || {}), fontStyle: "bold" }; });
-  pdf.autoTable({ startY: 26, head: [cols.map(c => c.t)], body, foot: sinTotal ? undefined : foot, margin: { left: M, right: M }, columnStyles: right,
-    styles: { font: "helvetica", fontSize: 8, cellPadding: 1.6 }, headStyles: { fillColor: cyan, textColor: 255 },
+  const fit = cobPdfFit(pdf, cols, cols.map(c => c.t), body, sinTotal ? null : foot, W - 2 * M, 1.6, bold);
+  Object.entries(fit.styles).forEach(([i, st]) => { right[i] = { ...(right[i] || {}), ...st }; });
+  pdf.autoTable({ startY, head: [cols.map(c => c.t)], body, foot: sinTotal ? undefined : foot, margin: { left: M, right: M }, columnStyles: right,
+    tableWidth: W - 2 * M, styles: { font: "helvetica", fontSize: fit.fs, cellPadding: 1.6, overflow: "linebreak" }, headStyles: { fillColor: cyan, textColor: 255 },
     footStyles: { fillColor: [235, 240, 246], textColor: 20, fontStyle: "bold" }, alternateRowStyles: { fillColor: [246, 248, 250] },
     didParseCell: d => { if ((d.section === "head" || d.section === "foot") && cols[d.column.index]?.num) d.cell.styles.halign = "right"; } });
   const pages = pdf.internal.getNumberOfPages();
@@ -688,14 +723,19 @@ async function cobPdfDetalle(c, rows){
   pdf.setFontSize(10);
   [["Cliente", c.cliente], c.cuit && ["CUIT/Documento", c.cuit], c.iva && ["Condición IVA", c.iva]].filter(Boolean).forEach(([k, v]) => {
     pdf.setFont("helvetica", "bold"); pdf.setTextColor(...dark); pdf.text(`${k}:`, M, y);
-    pdf.setFont("helvetica", "normal"); pdf.text(String(v), M + 34, y); y += 5.5;
+    pdf.setFont("helvetica", "normal"); const ls = pdf.splitTextToSize(String(v), W - 2 * M - 34);
+    pdf.text(ls, M + 34, y); y += 5.5 + (ls.length - 1) * 4.4;
   });
   const body = rows.map(f => [cobDate(f.emision), f.comp, cobDate(f.vence), String(f.dias), cobMoney(f.total, f.moneda), cobMoney(f.cobrado, f.moneda), cobMoney(f.pendiente, f.moneda), cobMoney(f.acum, f.moneda)]);
-  const R = { halign: "right" };
-  pdf.autoTable({ startY: y + 2, head: [["Emisión", "Comprobante", "Vencimiento", "Días", "Total", "Cobrado", "Pendiente", "Saldo acumulado"]], body, margin: { left: M, right: M },
-    styles: { font: "helvetica", fontSize: 8.5, cellPadding: 2, textColor: dark, lineColor: [225, 230, 235], lineWidth: 0.1 },
+  const R = { halign: "right" }, dHead = ["Emisión", "Comprobante", "Vencimiento", "Días", "Total", "Cobrado", "Pendiente", "Saldo acumulado"];
+  const dCols = dHead.map((t, i) => ({ k: i === 7 ? "acum" : "c" + i, num: i >= 3 }));
+  const fit = cobPdfFit(pdf, dCols, dHead.map(t => t.split(" ").sort((a, b) => b.length - a.length)[0]), body, null, W - 2 * M, 2, new Set(["acum"]), { sizes: [8.5, 8, 7.5, 7, 6.5] });
+  const dSt = { 3: R, 4: R, 5: R, 6: R, 7: { ...R, fontStyle: "bold" } };
+  Object.entries(fit.styles).forEach(([i, st]) => { dSt[i] = { ...(dSt[i] || {}), ...st }; });
+  pdf.autoTable({ startY: y + 2, head: [dHead], body, margin: { left: M, right: M }, tableWidth: W - 2 * M,
+    styles: { font: "helvetica", fontSize: fit.fs, cellPadding: 2, textColor: dark, lineColor: [225, 230, 235], lineWidth: 0.1 },
     headStyles: { fillColor: cyan, textColor: 255, fontStyle: "bold" }, alternateRowStyles: { fillColor: [246, 248, 250] },
-    columnStyles: { 3: R, 4: R, 5: R, 6: R, 7: { ...R, fontStyle: "bold" } },
+    columnStyles: dSt,
     didParseCell: d => { if (d.section === "head" && d.column.index >= 3) d.cell.styles.halign = "right"; } });
   let yy = pdf.lastAutoTable.finalY + 8;
   if (yy > H - 45) { pdf.addPage(); yy = 20; }

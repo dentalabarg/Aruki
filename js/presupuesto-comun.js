@@ -161,8 +161,9 @@ async function presPdf(doc){
   pdf.setFontSize(10);
   info.forEach(([k, v]) => {
     pdf.setFont("helvetica", "bold"); pdf.setTextColor(...dark); pdf.text(`${k}:`, M, y);
-    pdf.setFont("helvetica", "normal"); pdf.text(String(v || "—"), M + 34, y);
-    y += 5.5;
+    pdf.setFont("helvetica", "normal"); const ls = pdf.splitTextToSize(String(v || "—"), W - 2 * M - 34);
+    pdf.text(ls, M + 34, y);
+    y += 5.5 + (ls.length - 1) * 4.4;
   });
 
   const head = ["SKU", "Artículo", "Marca", doc.disp ? "Disponibilidad" : "Cant.", "Precio unit.", ...(doc.disp ? [] : ["Subtotal"])];
@@ -174,14 +175,16 @@ async function presPdf(doc){
       ...(doc.disp ? [] : [sub !== null ? presMoney(sub) : "—"])];
   });
   const right = { halign: "right" };
+  // v10.4: anchos según el contenido (SKU e importes sin partir; Artículo y Marca bajan de renglón) para que todo entre en A4 vertical
+  const pCols = head.map((t, i) => ({ k: "p" + i, num: i >= 3, flex: i === 1 || i === 2 }));
+  const fit = cobPdfFit(pdf, pCols, head, body, null, W - 2 * M, 2, new Set(), { sizes: [8.5, 8, 7.5, 7], flexMin: 60 });
+  const pSt = {}; pCols.forEach((c, i) => { pSt[i] = { ...(c.num ? right : {}), ...(fit.styles[i] || {}) }; });
   pdf.autoTable({
     startY: y + 2, head: [head], body, margin: { left: M, right: M },
-    styles: { font: "helvetica", fontSize: 8.5, cellPadding: 2, textColor: dark, lineColor: [225, 230, 235], lineWidth: 0.1 },
+    styles: { font: "helvetica", fontSize: fit.fs, cellPadding: 2, textColor: dark, lineColor: [225, 230, 235], lineWidth: 0.1 },
     headStyles: { fillColor: cyan, textColor: 255, fontStyle: "bold" },
     alternateRowStyles: { fillColor: [246, 248, 250] },
-    columnStyles: doc.disp
-      ? { 0: { cellWidth: 24 }, 2: { cellWidth: 26 }, 3: { cellWidth: 28 }, 4: { cellWidth: 26, ...right } }
-      : { 0: { cellWidth: 24 }, 2: { cellWidth: 24 }, 3: { cellWidth: 14, ...right }, 4: { cellWidth: 25, ...right }, 5: { cellWidth: 27, ...right } },
+    columnStyles: pSt, tableWidth: W - 2 * M,
     didParseCell: d => { if (d.section === "head" && d.column.index >= 3) d.cell.styles.halign = "right"; }
   });
 
