@@ -650,7 +650,7 @@ function cobPdfList(){
   });
 }
 /* PDF apaisado de una tabla (lo usan Cuentas corrientes y Facturas de venta) */
-async function cobPdfTable({ title, subtitle, cols, rows, file }){
+async function cobPdfTable({ title, subtitle, cols, rows, file, sinTotal = false, negrita = [] }){
   const JsPDF = await presLoadPdf(); const logo = await presLoadLogo();
   const pdf = new JsPDF({ unit: "mm", format: "a4", orientation: "landscape" });
   const W = pdf.internal.pageSize.getWidth(), M = 12, cyan = [27, 96, 171], gray = [100, 110, 120];
@@ -663,7 +663,9 @@ async function cobPdfTable({ title, subtitle, cols, rows, file }){
   const body = rows.map(r => cols.map(c => txt(c, r)));
   const foot = [cols.map((c, i) => i === 0 ? "Total" : COB_MONEY_KEYS.has(c.k) ? cobMoney(cobSum(rows, c.k)) : (c.k === "facturas" || c.k === "clientes") ? String(rows.reduce((s, r) => s + (r[c.k] || 0), 0)) : "")];
   const right = {}; cols.forEach((c, i) => { if (c.num) right[i] = { halign: "right" }; });
-  pdf.autoTable({ startY: 26, head: [cols.map(c => c.t)], body, foot, margin: { left: M, right: M }, columnStyles: right,
+  // v10.3: sinTotal = sin la fila de totales; negrita = columnas (k) en negrita
+  const bold = new Set(negrita); cols.forEach((c, i) => { if (bold.has(c.k)) right[i] = { ...(right[i] || {}), fontStyle: "bold" }; });
+  pdf.autoTable({ startY: 26, head: [cols.map(c => c.t)], body, foot: sinTotal ? undefined : foot, margin: { left: M, right: M }, columnStyles: right,
     styles: { font: "helvetica", fontSize: 8, cellPadding: 1.6 }, headStyles: { fillColor: cyan, textColor: 255 },
     footStyles: { fillColor: [235, 240, 246], textColor: 20, fontStyle: "bold" }, alternateRowStyles: { fillColor: [246, 248, 250] },
     didParseCell: d => { if ((d.section === "head" || d.section === "foot") && cols[d.column.index]?.num) d.cell.styles.halign = "right"; } });

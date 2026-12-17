@@ -4,8 +4,18 @@
    Se actualiza en cada cambio pedido: subir LATEST_VERSION y
    agregar un bloque nuevo AL PRINCIPIO del array.
    ============================================================ */
-const LATEST_VERSION = "10.2";
+const LATEST_VERSION = "10.3";
 const CHANGELOG = [
+  {
+    version: "10.3",
+    date: "2026-12-17",
+    title: "Condición de pago: PDF y botón «Nueva condición»",
+    items: [
+      { type: "nuevo", text: "Proveedores › Condición de pago: botón «Exportar PDF» (con el logo, de lo que se ve en la lista)." },
+      { type: "mejora", text: "El botón de las condiciones predefinidas ahora es azul y dice «Nueva condición»." },
+      { type: "mejora", text: "En la lista, la condición de pago va en negrita como el nombre del proveedor." }
+    ]
+  },
   {
     version: "10.2",
     date: "2026-12-17",

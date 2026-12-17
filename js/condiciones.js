@@ -155,7 +155,7 @@ async function cppDelete(id){
 const CPP_COLS = [
   { k: "proveedor", t: "Proveedor", w: 300, html: a => `<b>${escapeHtml(a.proveedor)}</b>` },
   { k: "cuit", t: "CUIT", w: 130, html: a => escapeHtml(a.cuit || "—") },
-  { k: "condicion", t: "Condición de pago", w: 420, html: a => escapeHtml(a.condicion) },
+  { k: "condicion", t: "Condición de pago", w: 420, html: a => `<b>${escapeHtml(a.condicion)}</b>` },   // v10.3: en negrita
   { k: "actualizado", t: "Actualizado", w: 170, sv: a => a.actualizado || 0,
     html: a => `<span class="cob-muted cob-small">${a.actualizado ? new Date(a.actualizado).toLocaleDateString("es-AR") : ""}${a.por ? ` · ${escapeHtml(a.por)}` : ""}</span>` },
   { k: "acciones", t: "", w: 80, html: a => `<span class="cpp-row-btns"><button type="button" class="cob-nota-edit" data-edit="${escapeHtml(a.id)}" title="Editar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button><button type="button" class="cob-nota-del" data-del="${escapeHtml(a.id)}" title="Borrar">✕</button></span>` },
@@ -213,6 +213,12 @@ async function cppPreSave(condiciones){
   });
   cppEl("cppExcelBtn").addEventListener("click", () => cobExcel("Condiciones de pago de proveedores", "Condiciones de pago",
     CPP_COLS.filter(c => c.k !== "acciones" && c.k !== "actualizado"), cpp.lastRows || cppFiltered(), [[`Condiciones de pago de proveedores al ${new Date().toLocaleDateString("es-AR")}`], []])
+    .catch(e => alert(e.message)));
+  // v10.3: PDF (apaisado, con logo), lo que se ve con el buscador
+  cppEl("cppPdfBtn").addEventListener("click", () => cobPdfTable({ title: "CONDICIONES DE PAGO DE PROVEEDORES",
+    subtitle: `Al ${new Date().toLocaleDateString("es-AR")} · ${(cpp.lastRows || cppFiltered()).length} proveedores`,
+    cols: CPP_COLS.filter(c => c.k !== "acciones" && c.k !== "actualizado"), rows: cpp.lastRows || cppFiltered(),
+    file: `Condiciones de pago de proveedores ${new Date().toISOString().slice(0, 10)}.pdf`, sinTotal: true, negrita: ["proveedor", "condicion"] })
     .catch(e => alert(e.message)));
   // Ventana de predefinidas
   const modal = cppEl("cppModal");

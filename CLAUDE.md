@@ -77,6 +77,8 @@ Al entrar se abre Cuentas corrientes (`showModule("cobranzas")` en core.js tras 
   condición pasa a editarla) + `#cppCond` (lista de predefinidas `#cppCondList`, o texto libre; casilla `#cppAddPre` si no es predefinida).
   Tabla con `gridRender` (`cpp-colw`, lápiz `data-edit`, ✕ `data-del`, clic en la fila = editar), buscador `#cppSearch`, Excel con
   `cobExcel`. Ventana `#cppModal` («Condiciones predefinidas»): agregar, editar (al salir del cuadro) y borrar.
+  v10.3: botón azul `#cppCondBtn` «Nueva condición» (abre `#cppModal`), «Exportar PDF» `#cppPdfBtn` con `cobPdfTable({…, sinTotal, negrita})`
+  (opciones nuevas del helper), condición en negrita en la tabla.
 
 ## Cobranzas › Facturas de venta (v7.6, `js/facturas.js`, el viejo "Control Facturas")
 - Sigue con `createDataModule` (smartie 2355, todas las fechas desde v7.9, caché local + servidor). Filas normalizadas con `facNorm()` en un
