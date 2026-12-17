@@ -4,8 +4,16 @@
    Se actualiza en cada cambio pedido: subir LATEST_VERSION y
    agregar un bloque nuevo AL PRINCIPIO del array.
    ============================================================ */
-const LATEST_VERSION = "10.1";
+const LATEST_VERSION = "10.2";
 const CHANGELOG = [
+  {
+    version: "10.2",
+    date: "2026-12-17",
+    title: "Condición de pago: más prolijo",
+    items: [
+      { type: "correccion", text: "Proveedores › Condición de pago: ahora hay separación entre el cuadro para cargar y la lista, y el buscador es más ancho para que no se corte el texto." }
+    ]
+  },
   {
     version: "10.1",
     date: "2026-12-17",

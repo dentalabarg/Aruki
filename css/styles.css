@@ -1084,3 +1084,6 @@ html:not([data-theme="light"]) .cob-metodo button.is-on{color:#1b1b1b;}
 .cpp-pre-row .cob-nota-del{float:none;}
 @media (max-width: 900px){ .cpp-grid{grid-template-columns:1fr;} }
 .cpp-pre-row > .cob-small{width:58px; text-align:right; flex-shrink:0;}
+/* v10.2: separación entre el formulario y la lista; buscador más ancho (no se corta el texto) */
+#view-condiciones .cpp-form{margin-bottom:18px;}
+#view-condiciones .search-wrap{min-width:320px;}
