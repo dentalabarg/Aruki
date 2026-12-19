@@ -153,9 +153,14 @@ cotizaciones → cot-archivos → cot-ia → manual → cobranzas → condicione
 4. Probar antes de subir (ver "Pruebas").
 5. Commit y push directo a `main` (el usuario no revisa pull requests). GitHub Pages publica solo
    en 1–2 minutos.
-6. Si cambia el Worker: actualizar `worker/aruki-worker.js` y darle al usuario los pasos para
-   pegarlo en Cloudflare (Workers & Pages → `aruki` → Edit code → pegar todo → **Deploy**).
-   El Worker **no** se publica solo.
+6. Si cambia el Worker: actualizar `worker/aruki-worker.js`. **Desde 2026-12-19 se publica solo**: la tarea
+   `.github/workflows/publicar-conector.yml` (wrangler 4, `worker/wrangler.toml`, secreto de GitHub `CLOUDFLARE_API_TOKEN`) corre
+   en cada push a main que toque `worker/**` (o a mano). `wrangler.toml`: `keep_vars = true` (no borra las variables cargadas en
+   Cloudflare), `no_bundle`, KV `ARUKI_KV`, cron `5 * * * *`, observability on. Variable o binding nuevo → agregarlo en Cloudflare
+   o en `wrangler.toml`; secreto nuevo → lo carga el usuario en Cloudflare. Después del push, revisar que la tarea terminó bien
+   (`gh run list --workflow publicar-conector.yml`). Solo si la tarea falla: pasos a mano (Workers & Pages → `aruki` → Edit code →
+   pegar → Deploy). Hay conexión de Claude con Cloudflare (MCP «Cloudflare»): usarla para MIRAR/diagnosticar; el conector de Aruki
+   lo publica SOLO GitHub (regla acordada con el usuario). Cambios en Cloudflare con la conexión: siempre con permiso del usuario.
 
 ## Diseño
 Sistema de diseño YiQi (https://github.com/diguardia/yiqi-imagen, `yiqi-design.md`):

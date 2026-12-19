@@ -1,0 +1,29 @@
+# Publica el conector (worker/aruki-worker.js) en Cloudflare cada vez que cambia en main.
+# Necesita el secreto CLOUDFLARE_API_TOKEN (llave de Cloudflare con permiso para editar Workers).
+name: Publicar conector en Cloudflare
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "worker/**"
+  workflow_dispatch:
+
+concurrency:
+  group: publicar-conector
+  cancel-in-progress: false
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publicar en Cloudflare
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: a29a471214c79317f73d4e877b29d886
+          workingDirectory: worker
+          wranglerVersion: "4.176.0"
+          command: deploy

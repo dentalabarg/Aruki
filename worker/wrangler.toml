@@ -1,0 +1,24 @@
+# Configuración para publicar el conector en Cloudflare desde GitHub (tarea .github/workflows/publicar-conector.yml).
+# keep_vars = true → NO borra las variables cargadas a mano en Cloudflare (SCHEMA_ID, ALLOWED_ORIGIN…).
+# Los secretos (contraseñas, claves) tampoco se tocan: quedan en Cloudflare, nunca en este archivo.
+name = "aruki"
+main = "aruki-worker.js"
+compatibility_date = "2026-08-01"
+workers_dev = true
+no_bundle = true
+keep_vars = true
+
+[[kv_namespaces]]
+binding = "ARUKI_KV"
+id = "b85cf92fa9b047e6975f779fc70acbaa"
+
+[triggers]
+crons = ["5 * * * *"]
+
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+[observability.logs]
+enabled = true
+invocation_logs = true
