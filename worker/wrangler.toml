@@ -6,6 +6,9 @@ main = "aruki-worker.js"
 compatibility_date = "2026-08-01"
 workers_dev = true
 no_bundle = true
+# solo el archivo del conector (la tarea instala wrangler en esta carpeta y no hay que subir node_modules)
+find_additional_modules = false
+preview_urls = false
 keep_vars = true
 
 [[kv_namespaces]]
